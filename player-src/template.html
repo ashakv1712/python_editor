@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Python player</title>
+<style>
+  [hidden] { display: none !important }
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #101418; color: #e8edf2; font: 15px/1.5 system-ui, sans-serif }
+  #stage { position: fixed; inset: 0; display: grid; place-items: center; overflow: hidden }
+  #sketch { position: relative; line-height: 0; touch-action: none } #sketch > :not(canvas) { line-height: normal }
+  #turtle { touch-action: none } canvas { display: block; outline: none }
+  #loading { position: fixed; inset: 0; display: grid; place-content: center; justify-items: center; gap: 14px; background: #101418 }
+  #loading i { width: 28px; height: 28px; border-radius: 50%; border: 3px solid #36414c; border-top-color: #e8edf2; animation: s .8s linear infinite }
+  @keyframes s { to { rotate: 1turn } }
+  @media (prefers-reduced-motion: reduce) { #loading i { animation-duration: 3s } }
+  #console { position: fixed; inset: 0; background: #0b0e11 }
+  #out { box-sizing: border-box; height: 100%; overflow: auto; margin: 0; padding: 14px 16px; white-space: pre-wrap; overflow-wrap: anywhere; font: 15px/1.55 ui-monospace, Consolas, monospace }
+  .err { color: #ff9d94 } .in { color: #8fd3ff }
+  #out input { font: inherit; font-size: max(15px, 1em); color: #8fd3ff; caret-color: #fff; background: none; border: 0; outline: 0; padding: 0; margin: 0; max-width: 100% }
+  #out input::placeholder { color: #7d8b98 }
+  @media (pointer: coarse) { #out input { font-size: 16px } }
+  #empty { position: fixed; inset: 0; display: grid; place-items: center; color: #a3b0bc; text-align: center; padding: 20px }
+  :focus-visible { outline: 2px solid #8fd3ff; outline-offset: -2px }
+</style>
+</head>
+<body>
+<div id="empty" hidden>This program only uses text. Its results are in Output.</div>
+<div id="stage"></div>
+<div id="console" hidden><pre id="out" role="log" tabindex="0"></pre></div>
+<div id="loading" role="status"><i></i><span id="loadmsg">Getting ready…</span></div>
+<script type="text/plain" id="p5learn">/*{{p5.learn.js}}*/</script>
+<script type="text/plain" id="py-_player">/*{{_player.py}}*/</script>
+<script type="text/plain" id="py-turtle">/*{{turtle.py}}*/</script>
+<script>/*{{player.js}}*/</script>
+</body>
+</html>

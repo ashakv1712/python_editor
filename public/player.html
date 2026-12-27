@@ -1,0 +1,2553 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Python player</title>
+<style>
+  [hidden] { display: none !important }
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #101418; color: #e8edf2; font: 15px/1.5 system-ui, sans-serif }
+  #stage { position: fixed; inset: 0; display: grid; place-items: center; overflow: hidden }
+  #sketch { position: relative; line-height: 0; touch-action: none } #sketch > :not(canvas) { line-height: normal }
+  #turtle { touch-action: none } canvas { display: block; outline: none }
+  #loading { position: fixed; inset: 0; display: grid; place-content: center; justify-items: center; gap: 14px; background: #101418 }
+  #loading i { width: 28px; height: 28px; border-radius: 50%; border: 3px solid #36414c; border-top-color: #e8edf2; animation: s .8s linear infinite }
+  @keyframes s { to { rotate: 1turn } }
+  @media (prefers-reduced-motion: reduce) { #loading i { animation-duration: 3s } }
+  #console { position: fixed; inset: 0; background: #0b0e11 }
+  #out { box-sizing: border-box; height: 100%; overflow: auto; margin: 0; padding: 14px 16px; white-space: pre-wrap; overflow-wrap: anywhere; font: 15px/1.55 ui-monospace, Consolas, monospace }
+  .err { color: #ff9d94 } .in { color: #8fd3ff }
+  #out input { font: inherit; font-size: max(15px, 1em); color: #8fd3ff; caret-color: #fff; background: none; border: 0; outline: 0; padding: 0; margin: 0; max-width: 100% }
+  #out input::placeholder { color: #7d8b98 }
+  @media (pointer: coarse) { #out input { font-size: 16px } }
+  #empty { position: fixed; inset: 0; display: grid; place-items: center; color: #a3b0bc; text-align: center; padding: 20px }
+  :focus-visible { outline: 2px solid #8fd3ff; outline-offset: -2px }
+</style>
+</head>
+<body>
+<div id="empty" hidden>This program only uses text. Its results are in Output.</div>
+<div id="stage"></div>
+<div id="console" hidden><pre id="out" role="log" tabindex="0"></pre></div>
+<div id="loading" role="status"><i></i><span id="loadmsg">Getting ready…</span></div>
+<script type="text/plain" id="p5learn">/*
+    Copyright (C) 2021-2023 Tamir Shklaz, Nick McIntyre, Maxim Schoemaker, Ibrahim Almetwale. All rights reserved.
+    Developed by Strive: https://www.strivemath.com/
+    Source: https://github.com/StriveMath/p5-python-web
+*/
+
+// ====================================
+// Coordinate System
+// ====================================
+
+/**
+ * By default, p5 uses a top-left coordinate system with the origin placed
+ * at the top left corner of the canvas. This library overrides p5's default
+ * behavior, creating a bottom-left coordinate system with the origin placed
+ * at the bottom left corner of the canvas.
+ *
+ * In other words, the canvas is now Quadrant I from math class.
+ */
+
+/**
+ * Constant to be used with the coordinateMode() function, to set the mode which
+ * p5.js interprets and calculates angles (either TOP_LEFT or BOTTOM_LEFT).
+ * @property {String} TOP_LEFT
+ * @final
+ */
+p5.prototype.TOP_LEFT = "top-left";
+
+/**
+ * Constant to be used with the coordinateMode() function, to set the mode which
+ * p5.js interprets and calculates angles (either TOP_LEFT or BOTTOM_LEFT).
+ * @property {String} BOTTOM_LEFT
+ * @final
+ */
+p5.prototype.BOTTOM_LEFT = "bottom-left";
+
+// Set the default angleMode to degrees.
+p5.prototype._angleMode = p5.prototype.DEGREES;
+// Set the default coordinateMode to top-left.
+p5.prototype._coordinateMode = p5.prototype.BOTTOM_LEFT;
+
+/**
+ * Sets the coordinate system mode to either top-left or bottom-left
+ *
+ * @param {Constant} mode either TOP_LEFT or BOTTOM_LEFT
+ */
+p5.prototype.coordinateMode = function (mode) {
+  if (mode === this._coordinateMode) return;
+
+  switch (mode) {
+    case this.TOP_LEFT:
+      this._setCoordinateModeTopLeft();
+      break;
+    case this.BOTTOM_LEFT:
+      this._setCoordinateModeBottomLeft();
+      break;
+    default:
+      throw new p5Error(
+        `coordinateMode() was expecting TOP_LEFT|BOTTOM_LEFT for the first parameter, received ${mode} instead`
+      );
+  }
+};
+
+p5.prototype._setCoordinateModeTopLeft = function () {
+  this._coordinateMode = this.TOP_LEFT;
+  if (this._renderer?.isP3D) {
+    // this.scale(1, -1);
+  } else {
+    this.scale(1, -1);
+    this.translate(0, -this.height);
+  }
+};
+
+p5.prototype._setCoordinateModeBottomLeft = function () {
+  this._coordinateMode = this.BOTTOM_LEFT;
+  if (this._renderer?.isP3D) {
+    // this.scale(1, -1);
+  } else {
+    this.translate(0, this.height);
+    this.scale(1, -1);
+  }
+};
+
+p5.prototype._applyCoordinateModeBeforeDraw = function () {
+  switch (this._coordinateMode) {
+    case this.BOTTOM_LEFT:
+      this._setCoordinateModeBottomLeft();
+      break;
+  }
+};
+
+p5.prototype.registerMethod("pre", function () {
+  this._applyCoordinateModeBeforeDraw();
+});
+
+// ====================================
+// Strive Extensions
+// ====================================
+
+p5.prototype._createCanvas = p5.prototype.createCanvas;
+p5.prototype.createCanvas = function () {
+  const res = this._createCanvas(...arguments);
+  this._applyCoordinateModeBeforeDraw();
+  return res;
+};
+
+p5.prototype._text = p5.prototype.text;
+p5.prototype.text = function (str, x, y) {
+  if (this._coordinateMode === this.BOTTOM_LEFT) {
+    this.push();
+    this.scale(1, -1);
+    this._text(str, x, -y);
+    this.pop();
+  } else {
+    this._text(str, x, y);
+  }
+};
+
+p5.prototype._image = p5.prototype.image;
+p5.prototype.image = function (
+  img,
+  x,
+  y,
+  width,
+  height,
+  sx,
+  sy,
+  sWidth,
+  sHeight
+) {
+  if (this._coordinateMode === this.BOTTOM_LEFT) {
+    this._setCoordinateModeTopLeft();
+
+    let defH = img.height;
+    if (img.elt && img.elt.videoWidth && !img.canvas) {
+      // video no canvas
+      defH = img.elt.videoHeight;
+    }
+
+    let _height = 0;
+    if (this._renderer._imageMode === this.CORNER) _height = height ?? defH;
+    arguments[2] = this.height - y - _height;
+
+    this._image(...arguments);
+
+    this._setCoordinateModeBottomLeft();
+  } else {
+    this._image(...arguments);
+  }
+};
+
+p5.prototype.__updateNextMouseCoords = p5.prototype._updateNextMouseCoords;
+p5.prototype._updateNextMouseCoords = function (evt) {
+  if (this._coordinateMode === this.BOTTOM_LEFT && !this._renderer?.isP3D) {
+    const _evt = {
+      clientX: evt.clientX,
+      clientY: this.height - evt.clientY,
+      movementX: evt.movementX,
+      movementY: -evt.movementY,
+      touches:
+        evt.touches &&
+        [...evt.touches].map((t) => ({
+          identifier: t.identifier,
+          clientX: t.clientX,
+          clientY: this.height - t.clientY,
+        })),
+      changedTouches:
+        evt.changedTouches &&
+        [...evt.changedTouches].map((t) => ({
+          identifier: t.identifier,
+          clientX: t.clientX,
+          clientY: this.height - t.clientY,
+        })),
+    };
+    this.__updateNextMouseCoords(_evt);
+  } else {
+    this.__updateNextMouseCoords(...arguments);
+  }
+};
+
+p5.prototype.__updateTouchCoords = p5.prototype._updateTouchCoords;
+p5.prototype._updateTouchCoords = function (evt) {
+  if (this._coordinateMode === this.BOTTOM_LEFT && !this._renderer?.isP3D) {
+    const _evt = {
+      touches: [...evt.touches].map((t) => ({
+        identifier: t.identifier,
+        clientX: t.clientX,
+        clientY: this.height - t.clientY,
+      })),
+      changedTouches: [...evt.changedTouches].map((t) => ({
+        identifier: t.identifier,
+        clientX: t.clientX,
+        clientY: this.height - t.clientY,
+      })),
+    };
+    this.__updateTouchCoords(_evt);
+  } else {
+    this.__updateTouchCoords(...arguments);
+  }
+};
+
+p5.prototype._redraw = p5.prototype.redraw;
+p5.prototype.redraw = function () {
+  if (!this.assetsLoaded()) {
+    return;
+  }
+
+  this._redraw(...arguments);
+};
+
+//function to convert degrees to radians
+p5.prototype.radians = function (degrees) {
+  return (degrees % 360) * (Math.PI / 180);
+};
+
+/**
+ * Draws a star of a specified size at x and y
+ *
+ * @param {*} x   the x-coordinate of the star
+ * @param {*} y   the y-coordinate of the star
+ * @param {*} size size of the star vertexes
+ */
+p5.prototype.star = function (x, y, size) {
+  let angle = this._coordinateMode === this.BOTTOM_LEFT ? 90 : -90;
+  this.beginShape();
+  for (let i = 0; i < 5; i++) {
+    this.vertex(
+      x + (Math.cos(this.radians(angle)) * size) / 2,
+      y + (Math.sin(this.radians(angle)) * size) / 2
+    );
+    angle += 36;
+    this.vertex(
+      x + (Math.cos(this.radians(angle)) * size) / 6,
+      y + (Math.sin(this.radians(angle)) * size) / 6
+    );
+    angle += 36;
+  }
+  this.endShape();
+};
+
+p5.prototype.bounce = function (minNum, maxNum, speed) {
+  const range = Math.abs(maxNum - minNum);
+  const v = (this.frameCount * speed) / range / 2;
+  return this.map(1 - Math.abs(1 - this.fract(v) * 2), 0, 1, minNum, maxNum);
+};
+
+p5.prototype.wave = function (minNum, maxNum, speed) {
+  const range = Math.abs(maxNum - minNum);
+  const v = (this.frameCount * speed) / range / 2;
+  return this.map(-Math.cos(v * this.TAU), -1, 1, minNum, maxNum);
+};
+
+/**x
+ * Draws text that always "correctly", regardless of the coordinate system.
+ *
+ * @param {*} val the alphanumeric symbols to be displayed
+ * @param {*} x   the x-coordinate of the text
+ * @param {*} y   the y-coordinate of the text
+ */
+p5.prototype.responsiveText = function (val, x, y) {
+  let xScale,
+    yScale = 1;
+  if (!this._renderer?.isP3D) {
+    const transform_matrix = this.drawingContext.getTransform();
+    xScale = Math.sign(transform_matrix.a);
+    yScale = Math.sign(transform_matrix.d);
+  }
+  this.push();
+  this.scale(xScale, yScale);
+  this._text(val, x, -y);
+  this.pop();
+};
+
+/**
+ * Draws x and y-axes with tick marks, labels, and gridlines.
+ *
+ * @param {Number} scaleFactor    the scale factor applied to the coordinate system
+ *                                prior to drawing the axes
+ * @param {Number} spacing        the spacing between tick marks / gridlines
+ * @param {p5.Color} axisColor    the color to draw the axes
+ * @param {p5.Color} gridColor    the color to draw the gridlines
+ * @param {p5.Color} labelColor   the color to draw the labels
+ * @param {Number} labelSize      the size of the labels
+ * @param {Number} axisThickness  the thickness to draw the axes
+ * @param {Number} tickThickness  the thickness to draw the tick marks
+ * @param {Number} gridThickness  the thickness to draw the gridlines
+ */
+p5.prototype.drawTickAxes = function (
+  scaleFactor = 1,
+  spacing = 50,
+  axisColor = "rgb(20,45,217)",
+  gridColor = "rgba(255,255,255,0.6)",
+  labelColor = "white",
+  labelSize = 12,
+  axisThickness = 5,
+  tickThickness = 3,
+  gridThickness = 0.25
+) {
+  this.push();
+  this.textSize(labelSize / scaleFactor);
+  this.textAlign(this.CENTER, this.CENTER);
+  const yDir = this._coordinateMode === this.TOP_LEFT ? -1 : 1;
+  for (let y = 0; y < this.height / scaleFactor; y += spacing / scaleFactor) {
+    // tickmarks
+    this.stroke(axisColor);
+    this.strokeWeight(tickThickness / scaleFactor);
+    this.line(5 / scaleFactor, y, -5 / scaleFactor, y);
+    this.line(5 / scaleFactor, -y, -5 / scaleFactor, -y);
+
+    // labels
+    if (y !== 0) {
+      this.fill(labelColor);
+      this.noStroke();
+      this.responsiveText(y, 2 * this.textSize(), y * yDir);
+      this.responsiveText(-y, 2 * this.textSize(), -y * yDir);
+    }
+
+    // gridlines
+    this.strokeWeight(gridThickness / scaleFactor);
+    this.stroke(this.color(gridColor));
+    this.line(-this.width / scaleFactor, y, this.width / scaleFactor, y);
+    this.line(-this.width / scaleFactor, -y, this.width / scaleFactor, -y);
+  }
+
+  for (let x = 0; x < this.width / scaleFactor; x += spacing / scaleFactor) {
+    // tickmarks
+    this.stroke(axisColor);
+    this.strokeWeight(tickThickness / scaleFactor);
+    this.line(x, 5 / scaleFactor, x, -5 / scaleFactor);
+    this.line(-x, 5 / scaleFactor, -x, -5 / scaleFactor);
+
+    // labels
+    if (x !== 0) {
+      this.fill(labelColor);
+      this.noStroke();
+      this.responsiveText(x, x, yDir * 1.5 * this.textSize());
+      this.responsiveText(-x, -x, 1.5 * this.textSize());
+    }
+
+    // gridlines
+    this.strokeWeight(gridThickness / scaleFactor);
+    this.stroke(this.color(gridColor));
+    this.line(x, -this.height, x, this.height);
+    this.line(-x, -this.height, -x, this.height);
+  }
+  this.stroke(axisColor);
+  this.strokeWeight(axisThickness / scaleFactor);
+  // x-axis
+  this.line(-this.width / scaleFactor, 0, this.width / scaleFactor, 0);
+  // y-axis
+  this.line(0, this.height / scaleFactor, 0, -this.height / scaleFactor);
+  // origin
+  this.fill(labelColor);
+  this.noStroke();
+  this.responsiveText(0, this.textSize(), this.textSize());
+  this.pop();
+};
+
+/**
+ * Draws a simple arrow given its tail (x,y) and head (x,y).
+ * Adapted from the p5.js documentation for p5.Vector.
+ *
+ * @param {Number} tailX the x-coordinate of the arrow's tail
+ * @param {Number} tailY the y-coordinate of the arrow's tail
+ * @param {Number} headX the x-coordinate of the arrow's head
+ * @param {Number} headY the y-coordinate of the arrow's head
+ */
+p5.prototype.arrow = function (tailX, tailY, headX, headY) {
+  let x = headX - tailX;
+  let y = headY - tailY;
+
+  this.push();
+
+  this.translate(tailX, tailY);
+  this.line(0, 0, x, y);
+
+  if (x >= 0) {
+    this.rotate(this.atan(y / x));
+  } else {
+    this.rotate(this.PI + this.atan(y / x));
+  }
+
+  let arrowSize = 7;
+  this.translate(this.dist(0, 0, x, y) - arrowSize, 0);
+  this.triangle(0, arrowSize / 2, 0, -arrowSize / 2, arrowSize, 0);
+
+  this.pop();
+};
+
+/**
+ * Draws a set of x, y, and z-axes along with translucent planes.
+ *
+ * @param {Number} size  the extent of the axes
+ * @param {p5.Color} clr the color to render the planes oriented along each axis
+ */
+p5.prototype.draw3DAxes = function (size, clr = "violet") {
+  const _clr = this.color(clr);
+  this.push();
+
+  const sz = size / 30;
+  this.stroke(255);
+  this.fill(_clr);
+  this.drawXAxis(size, sz);
+  this.drawYAxis(size, sz);
+  this.drawZAxis(size, sz);
+
+  this.stroke(_clr);
+  this.drawOrigin(sz);
+
+  const planeSize = 2 * (size + sz);
+  _clr.setAlpha(35);
+  this.fill(_clr);
+  this.noStroke();
+  this.plane(planeSize, planeSize);
+  this.rotateX(90);
+  this.plane(planeSize, planeSize);
+  this.rotateY(90);
+  this.plane(planeSize, planeSize);
+  this.pop();
+};
+
+/**
+ * Draws a sphere at the origin in 3D.
+ *
+ * @param {Number} size the size of the origin (sphere) in 3D
+ */
+p5.prototype.drawOrigin = function (size) {
+  this.sphere(size);
+};
+
+/**
+ *  Draws the z-axis in 3D.
+ *
+ * @param {Number} length     the length of the axis
+ * @param {Number} arrowSize  the size of the arrow (cone)
+ */
+p5.prototype.drawZAxis = function (length, arrowSize) {
+  this.line(0, 0, 0, 0, 0, length);
+  this.push();
+  this.translate(0, 0, length);
+  this.rotateX(90);
+  this.noStroke();
+  this.cone(arrowSize, 2 * arrowSize);
+  this.pop();
+};
+
+/**
+ * Draws the y-axis in 3D.
+ *
+ * @param {Number} length     the length of the axis
+ * @param {Number} arrowSize  the size of the arrow (cone)
+ */
+p5.prototype.drawYAxis = function (length, arrowSize) {
+  this.line(0, 0, 0, 0, length, 0);
+  this.push();
+  this.translate(0, length, 0);
+  this.noStroke();
+  this.cone(arrowSize, 2 * arrowSize);
+  this.pop();
+};
+
+/**
+ *  Draws the x-axis in 3D.
+ *
+ * @param {Number} length     the length of the axis
+ * @param {Number} arrowSize  the size of the arrow (cone)
+ */
+p5.prototype.drawXAxis = function (length, arrowSize) {
+  this.line(0, 0, 0, length, 0, 0);
+  this.push();
+  this.translate(length, 0, 0);
+  this.rotateZ(-90);
+  this.noStroke();
+  this.cone(arrowSize, 2 * arrowSize);
+  this.pop();
+};
+
+/**
+ * @param {number} O_x  the x coordinate of the tail of the vector
+ * @param {number} O_y  the y coordinate of the tail of the vector
+ * @param {p5.Vector} V  the head of the vector
+ * @param {boolean or list} dash False by default. Otherwise, it makes a dashed line with the sequence specified by a list
+ */
+p5.prototype.drawVector = function (O_x, O_y, V, dash = false) {
+  // assume parameters are vectors
+  push();
+  if (dash != false) {
+    drawingContext.setLineDash(dash);
+  }
+  line(O_x, O_y, O_x + V.x, O_y + V.y);
+  noStroke();
+  translate(O_x, O_y);
+  rotate(V.heading());
+  translate(V.mag() - 10, 0);
+  triangle(0, 5, 0, -5, 10, 0);
+  pop();
+};
+
+/**
+ * Keeps track of the mouse's current position taking transformations
+ * into account.
+ *
+ * @returns {Object} containing the mouse's x and y-coordinates
+ */
+p5.prototype.mouseAfterTransform = function () {
+  const transform_matrix = this.drawingContext.getTransform();
+
+  transform_matrix.a /= this.pixelDensity();
+  transform_matrix.b /= this.pixelDensity();
+  transform_matrix.c /= this.pixelDensity();
+  transform_matrix.d /= this.pixelDensity();
+  transform_matrix.e /= this.pixelDensity();
+  transform_matrix.f /= this.pixelDensity();
+
+  const m = {
+    x: this.mouseX - transform_matrix.e,
+    y: this.mouseY - transform_matrix.f,
+  };
+
+  if (this._coordinateMode === this.BOTTOM_LEFT)
+    m.y = this.height - this.mouseY - transform_matrix.f;
+
+  const tm = {
+    x: m.x * transform_matrix.a + m.y * transform_matrix.b,
+    y: m.x * transform_matrix.c + m.y * transform_matrix.d,
+  };
+  return tm;
+};
+
+// Boolean flag that indicates whether any MovableCircles are moving.
+p5.prototype._anyMoving = false;
+
+/**
+ * A class to define a circle that users can drag about the canvas with
+ * their mouse.
+ */
+class MovableCircle {
+  constructor(pInst, x, y, d, clr = "red") {
+    this.pInst = pInst;
+    this.x = x;
+    this.y = y;
+    this.d = d;
+    this.clr = clr;
+    this.isMovable = false;
+    this.pInst._renderer.elt.addEventListener("mouseup", () => {
+      this.pInst._anyMoving = false;
+      this.isMovable = false;
+    });
+    this.locked = { x: "free", y: "free" };
+  }
+
+  draw() {
+    this.pInst.push();
+    if (this.isMouseHovering() || this.isMovable) {
+      this.pInst.fill(this.clr);
+    }
+    if (this.isMovable) {
+      if (this.locked.x === "free") {
+        this.x = this.pInst.mouseAfterTransform().x;
+      }
+
+      if (this.locked.y === "free") {
+        this.y = this.pInst.mouseAfterTransform().y;
+      }
+    }
+    this.pInst.circle(this.x, this.y, this.d);
+    this.makeMovable();
+    this.pInst.pop();
+  }
+
+  isMouseHovering() {
+    const m = this.pInst.mouseAfterTransform();
+    return this.pInst.dist(m.x, m.y, this.x, this.y) < this.d / 2;
+  }
+
+  makeMovable() {
+    if (this.isMouseHovering() && !this.pInst._anyMoving) {
+      if (this.pInst.mouseIsPressed) {
+        this.pInst._anyMoving = true;
+        this.isMovable = true;
+      }
+    }
+  }
+
+  lock(coordinate, value) {
+    if (coordinate === "x") {
+      this.locked.x = value;
+      this.x = value;
+    } else if (coordinate === "y") {
+      this.locked.y = value;
+      this.y = value;
+    }
+  }
+}
+
+/**
+ *  Creates a circle that users can drag about the canvas with their mouse.
+ *
+ * @param {Number} x      the circle's x-coordinate
+ * @param {Number} y      the circle's y-coordinate
+ * @param {Number} d      the circle's diameter
+ * @param {p5.Color} clr  the circle's color when hovered over (Optional)
+ * @returns
+ */
+p5.prototype.createMovableCircle = function (x, y, d, clr = "red") {
+  return new MovableCircle(this, x, y, d, clr);
+};
+
+/**
+ *  Returns the current UNIX time in seconds.
+ *
+ * @returns {Number} the time
+ */
+p5.prototype.unixTime = function () {
+  return Math.round(Date.now() / 1000);
+};
+
+/**
+ *  Simplifies the task of running separate sketches by switching in response
+ *  to key presses.
+ *
+ * @param {Number} numMilestones  the number of milestones
+ * @param {String} path           the path to the folder containing sketches (Optional)
+ * @param {String} prefix         the prefix used for files containing sketches (Optional)
+ */
+p5.prototype.createManager = function (
+  numMilestones,
+  path = "milestones",
+  prefix = "m"
+) {
+  document.addEventListener("keypress", function (event) {
+    for (let i = 0; i < numMilestones; i += 1) {
+      if (event.keyCode === 49 + i) {
+        const pre = document.getElementById("output");
+        if (!pre === null) {
+          pre.remove();
+        }
+
+        const div = document.getElementById("sketch-holder");
+        if (!div === null) {
+          div.remove();
+        }
+
+        const filename = `${path}/${prefix}${i + 1}.py`;
+        runCode(filename);
+        break;
+      }
+    }
+  });
+};
+
+/**
+ * Draws a single die that displays a number 1-6.
+ *
+ * @param {Number} roll         the number to display
+ * @param {Number} x            the die's x-coordinate
+ * @param {Number} y            the die's y-coordinate
+ * @param {p5.Color} primary    the die's primary (background) color (Optional)
+ * @param {p5.Color} secondary  the die's secondary (circle) color (Optional)
+ */
+p5.prototype.die = function (
+  roll,
+  x,
+  y,
+  primary = "white",
+  secondary = "black"
+) {
+  if ([1, 2, 3, 4, 5, 6].indexOf(roll) < 0) {
+    throw new p5Error("roll must be an integer from 1 to 6");
+  }
+  let s = 15;
+  this.push();
+  this.fill(primary);
+  this.noStroke();
+  this.rectMode(this.CENTER);
+  this.square(x, y, 4 * s, 6);
+  this.fill(secondary);
+  if (roll === 1) {
+    this.circle(x, y, s);
+  } else if (roll === 2) {
+    this.circle(x + s, y - s, s);
+    this.circle(x - s, y + s, s);
+  } else if (roll === 3) {
+    this.circle(x, y, s);
+    this.circle(x + s, y - s, s);
+    this.circle(x - s, y + s, s);
+  } else if (roll === 4) {
+    this.circle(x + s, y - s, s);
+    this.circle(x - s, y + s, s);
+    this.circle(x + s, y + s, s);
+    this.circle(x - s, y - s, s);
+  } else if (roll === 5) {
+    this.circle(x, y, s);
+    this.circle(x + s, y - s, s);
+    this.circle(x - s, y + s, s);
+    this.circle(x + s, y + s, s);
+    this.circle(x - s, y - s, s);
+  } else {
+    this.circle(x + s, y - (s * 6) / 5, s);
+    this.circle(x - s, y + (s * 6) / 5, s);
+    this.circle(x + s, y + (s * 6) / 5, s);
+    this.circle(x - s, y - (s * 6) / 5, s);
+    this.circle(x - s, y, s);
+    this.circle(x + s, y, s);
+  }
+  this.pop();
+};
+
+/**
+ * Draws a simple bar graph given an Array of data.
+ *
+ * @param {Number[]} data   the data to graph
+ * @param {Array} labels    the labels for the data (Optional)
+ * @param {Number} width    the width of the graph (Optional)
+ * @param {Number} height   the height of the graph (Optional)
+ * @param {Number} barScale the scale factor from data values to bar height (Optional)
+ */
+p5.prototype.drawBarGraph = function (data, labels, width, height, barScale) {
+  const transform_matrix = this.drawingContext.getTransform();
+  const ox = transform_matrix.e;
+  const oy = transform_matrix.f;
+  let _width;
+  if (!width) {
+    _width = this.width - ox - 16;
+  } else {
+    _width = width;
+  }
+  let _height;
+  if (!height) {
+    _height = this.height - (this.height - oy) - 16;
+  } else {
+    _height = height;
+  }
+  let barWidth = (_width - 2) / (2 * data.length);
+  this.push();
+  this.textAlign(this.CENTER, this.CENTER);
+  // Axes
+  this.push();
+  this.noFill();
+  this.line(0, 0, _width, 0);
+  this.triangle(_width, 10, _width, -10, _width + 15, 0);
+  this.line(0, 0, 0, _height);
+  this.triangle(-10, _height, 10, _height, 0, _height + 15);
+  this.pop();
+  // Labels
+  this.noStroke();
+  // FIXME: this is a hack
+  if (this.frameCount > 1) {
+    if (labels) {
+      for (let i = 0; i < data.length; i += 1) {
+        let x = barWidth + 2 * i * barWidth;
+        this.text(labels[i], x, -this.textSize());
+      }
+    } else {
+      for (let i = 0; i < data.length; i += 1) {
+        let x = barWidth + 2 * i * barWidth;
+        this.text(i + 1, x, -this.textSize());
+      }
+    }
+  }
+  // Bars
+  this.push();
+  this.noStroke();
+  let _barScale;
+  if (!barScale) {
+    _barScale = 5;
+  } else {
+    _barScale = barScale;
+  }
+  for (let i = 0; i < data.length; i += 1) {
+    let x = 2 * i * barWidth + 1;
+    this.rect(x, 1, 2 * barWidth, data[i] * _barScale);
+  }
+  this.pop();
+};
+
+/**
+ * A class to define a single piece of confetti for the celebrate function
+ */
+class Confetti {
+  constructor(pInst, _x, _y, _s) {
+    this.pInst = pInst;
+    let confettiColor = [
+      this.pInst.color("#00aeef"),
+      this.pInst.color("#ec008c"),
+      this.pInst.color("#72c8b6"),
+      this.pInst.color("#e6dd6a"),
+      this.pInst.color("#8641bf"),
+      this.pInst.color("#42d4be"),
+    ];
+    this.x = _x;
+    this.y = _y;
+    this.speed = _s;
+    this.time = this.pInst.random(0, 100);
+    this.color = this.pInst.random(confettiColor);
+    this.amp = this.pInst.random(2, 30);
+    this.phase = this.pInst.random(0.5, 2);
+    this.size = this.pInst.random(
+      this.pInst.width / 25,
+      this.pInst.height / 50
+    );
+    this.form = this.pInst.round(this.pInst.random(0, 1));
+  }
+
+  confettiDisplay() {
+    this.pInst.fill(this.color);
+    // blendMode(SCREEN);
+    this.pInst.noStroke();
+    this.pInst.push();
+    this.pInst.translate(this.x, this.y);
+    this.pInst.translate(
+      this.amp * Math.sin(this.time * this.phase),
+      this.speed * Math.cos(2 * this.time * this.phase)
+    );
+    this.pInst.rotate(this.time);
+    this.pInst.rectMode(this.pInst.CENTER);
+    this.pInst.scale(Math.cos(this.time / 4), Math.sin(this.time / 4));
+    if (this.form === 0) {
+      this.pInst.rect(0, 0, this.size, this.size / 2);
+    } else {
+      this.pInst.ellipse(0, 0, this.size);
+    }
+    this.pInst.pop();
+
+    this.time = this.time + 0.1;
+
+    this.speed += 8 / 200;
+
+    this.y += this.speed;
+  }
+}
+
+/**
+ * Populates confetti array with pieces specified by amount
+ *
+ * @param {Object} pInst    p5 instance
+ * @param {Number} amount   the amount of confetti pieces to create
+ */
+let confetti = [];
+
+function createConfetti(pInst, amount) {
+  for (let i = 0; i < amount; i++) {
+    confetti[i] = new Confetti(
+      pInst,
+      pInst.random(0, pInst.width),
+      pInst.random(-pInst.height, 0),
+      pInst.random(-1, 1)
+    );
+  }
+}
+
+/**
+ * Populate confetti array and display confetti on screen. When confetti reaches bottom of screen recreate it.
+ */
+p5.prototype.celebrate = function celebrate() {
+  // save current coordinate mode
+  const currentCoordMode = this._coordinateMode;
+  this.coordinateMode(this.TOP_LEFT);
+  // check if confetti array is empty. if so create confetti.
+  if (confetti.length === 0) {
+    createConfetti(this, 100);
+  }
+  //let go half of the confetti
+  for (let i = 0; i < confetti.length / 2; i++) {
+    confetti[i].confettiDisplay();
+
+    if (confetti[i].y > this.height) {
+      confetti[i] = new Confetti(
+        this,
+        this.random(0, this.width),
+        this.random(-this.height, 0),
+        this.random(-1, 1)
+      );
+    }
+  }
+  // let go of other half
+  for (let i = Math.round(confetti.length / 2); i < confetti.length; i++) {
+    confetti[i].confettiDisplay();
+
+    if (confetti[i].y > this.height) {
+      confetti[i] = new Confetti(
+        this,
+        this.random(0, this.width),
+        this.random(-this.height, 0),
+        this.random(-1, 1)
+      );
+    }
+  }
+  // load coordinate mode
+  this.coordinateMode(currentCoordMode);
+};
+
+// ====================================
+// Python Compatibility
+// ====================================
+
+/**
+ * Wraps p5's map() function since the name is already in use in Python.
+ * Maps a number from one interval to another interval.
+ *
+ * @param {Number} value          the incoming value to be converted
+ * @param {Number} start1         lower bound of the value's current range
+ * @param {Number} stop1          upper bound of the value's current range
+ * @param {Number} start2         upper bound of the value's current range
+ * @param {Number} stop2          upper bound of the value's target range
+ * @param {Boolean} withinBounds  constrain the value to the newly mapped range (Optional)
+ * @returns
+ */
+p5.prototype.linmap = function (
+  value,
+  start1,
+  stop1,
+  start2,
+  stop2,
+  withinBounds
+) {
+  return this.map(value, start1, stop1, start2, stop2, withinBounds);
+};
+
+/**
+ * Wraps p5's filter() function since the name is already in use in Python.
+ * applies an image filter to the canvas https://p5js.org/reference/#/p5/filter.
+
+ */
+p5.prototype.filterCanvas = function () {
+  return this.filter(...arguments);
+};
+
+/**
+ *  A custom Error type that enables the FES to work from Python.
+ *
+ * @param {String} message the error message to display
+ */
+function p5Error(message = "") {
+  this.name = "🌸 p5.js says";
+  this.message = message;
+}
+
+p5Error.prototype = Error.prototype;
+
+// ====================================
+// Load Functions
+//
+// TODO: clean up, move to p5.js fork
+// ====================================
+
+// A global Object to contain assets loaded by the loadX() functions.
+p5.prototype.assets = {};
+
+// An internal counter for the number of assets yet to load.
+p5.prototype._assetsRemaining = 0;
+
+/**
+ * Checks whether all assets have loaded.
+ *
+ * @returns {Boolean} whether all assets have loaded
+ */
+p5.prototype.assetsLoaded = function () {
+  return this._preloadCount + this._assetsRemaining === 0;
+};
+
+// Alias for the loadSound() function
+p5.prototype._loadSound = p5.prototype.loadSound;
+
+/**
+ * loadSound() returns a new p5.SoundFile from a specified path and
+ * stores it in the global assets Object.
+ *
+ * @param {String} path the path to the sound file
+ * @param {String} name the name of the sound file's key in the assets Object
+ */
+p5.prototype.loadSound = function (path, name) {
+  if (!this._loadSound) return;
+
+  this._assetsRemaining += 1;
+  this.assets[name] = this._loadSound(path, () => this._assetsRemaining--);
+  return this.assets[name];
+};
+
+// Alias for the loadImage() function
+p5.prototype._loadImage = p5.prototype.loadImage;
+
+/**
+ * Loads an image from a path, creates a p5.Image from it,
+ * and stores it in the global assets Object.
+ *
+ * @param {String} path the path to the image file
+ * @param {String} name the name of the image file's key in the assets Object
+ */
+p5.prototype.loadImage = function (path, name) {
+  this._assetsRemaining += 1;
+  this.assets[name] = this._loadImage(path, () => this._assetsRemaining--);
+  return this.assets[name];
+};
+
+// Alias for the loadFont() function
+p5.prototype._loadFont = p5.prototype.loadFont;
+
+/**
+ * Loads an opentype font file (.otf, .ttf) from a file or a URL
+ * and stores it in the global assets Object.
+ *
+ * @param {String} path the path to the font file
+ * @param {String} name the name of the font file's key in the assets Object
+ */
+p5.prototype.loadFont = function (path, name) {
+  this._assetsRemaining += 1;
+  let _path = path;
+  if (path === "Press Start 2P") {
+    _path =
+      "https://cdn.jsdelivr.net/gh/StriveMath/fonts/Press_Start_2P/PressStart2P-Regular.ttf";
+  }
+  this.assets[name] = this._loadFont(_path, () => this._assetsRemaining--);
+  return this.assets[name];
+};
+
+/**
+ *  Displays the mouseX and mouseY coords as a crosshair
+ *
+ *  @param {String} color the color of the crosshair
+ *  @param {Number} thickness the thickness of the crosshair
+ * @param fontSize size of the text
+ */
+p5.prototype.crosshair = function (
+  color = "white",
+  thickness = 1,
+  fontSize = 20
+) {
+  let x = this.mouseX;
+  let y = this.mouseY;
+
+  this.push();
+  this.cursor("NONE");
+  this.fill(color);
+  this.stroke(color);
+  this.strokeWeight(thickness);
+  this.textSize(fontSize);
+  this.line(0, y, this.width, y);
+
+  this.push();
+  this.strokeWeight(0);
+  this.fill("black");
+  this.rect(x + 16, y + 16, 140, 50, 30);
+  this.pop();
+
+  this.fill(color);
+  this.text(`x: ${x}, y: ${y}`, x + 32, y + 32);
+  this.line(x, 0, x, this.height);
+  this.strokeWeight(thickness * 3);
+  this.stroke("red");
+  this.line(x - 10, y, x + 10, y);
+  this.line(x, y - 10, x, y + 10);
+  this.pop();
+};
+
+p5.Element.prototype._position = p5.Element.prototype.position;
+p5.Element.prototype.position = function () {
+  if (this._pInst._coordinateMode === this._pInst.BOTTOM_LEFT) {
+    arguments[1] = this._pInst.height - arguments[1];
+    this._position(...arguments);
+  } else {
+    this._position(...arguments);
+  }
+};
+
+/**
+ *  Draws a vertical line at a given x co-ord between two y-cords
+ *
+ *  @param {Number} x the x-cord of the line
+ *  @param {Number} start the start y co-ord
+ *  @param {Number} stop the end y co-ord
+ */
+p5.prototype.verticalLine = function (x, start, stop) {
+  this.push();
+  const startY = start ? start : 0;
+  const endY = stop ? stop : this.height;
+  this.line(x, startY, x, endY);
+  this.pop();
+};
+
+/**
+ *  Draws a horizontal line at a given y co-ord between two x-cords
+ *
+ *  @param {Number} y the y-cord of the line
+ *  @param {Number} start the start x co-ord
+ *  @param {Number} stop the end x co-ord
+ */
+p5.prototype.horizontalLine = function (y, start, stop) {
+  this.push();
+  const startX = start ? start : 0;
+  const endX = stop ? stop : this.height;
+  this.line(startX, y, endX, y);
+  this.pop();
+};
+
+p5.prototype.table = function (label, value) {
+  if (!document.body) {
+    return;
+  }
+  const d = document.getElementById(label);
+  if (d) {
+    d.innerHTML = `${label}: ${value}`;
+  } else {
+    const p = document.createElement("p");
+    p.id = label;
+    p.innerHTML = `${label}: ${value}`;
+    document.body.appendChild(p);
+  }
+};
+</script>
+<script type="text/plain" id="py-_player">"""Runs student code in the browser. Blocking calls such as time.sleep(), input() and turtle
+moves are turned into awaits before the code runs, so the page never freezes."""
+import ast, builtins, importlib.abc, importlib.util, inspect, linecache, os, sys, time, traceback, types
+import _host
+from pyodide.ffi import JsException, JsProxy, create_once_callable, create_proxy, to_js
+from js import Array, Object
+
+ROOT = "/project"
+B = dict(vars(builtins))          # what student code sees as builtins; p5 names are added here
+_state = types.SimpleNamespace(gen=0, ns={}, last=0.0, turtle=False)
+
+
+# ---------------------------------------------------------------- waiting
+class Wait:
+    def __init__(self, start): self.start = start
+    def __await__(self): return (yield self)
+
+
+def sleep_ms(ms): return Wait(lambda ok, bad: _host.timeout(max(0, ms), create_once_callable(lambda *_: ok())))
+def next_frame(): return Wait(lambda ok, bad: _host.frame(create_once_callable(lambda *_: ok())))
+def forever(): return Wait(lambda ok, bad: None)
+
+
+class Task:
+    """Drives one coroutine. Finishes synchronously when nothing actually waits."""
+    def __init__(self, coro, done=None):
+        self.coro, self.done, self.gen, self.finished, self.value = coro, done, _state.gen, False, None
+        self.step()
+
+    def step(self, value=None, exc=None):
+        if self.gen != _state.gen:
+            self.coro.close(); return
+        refresh()
+        try:
+            w = self.coro.throw(exc) if exc else self.coro.send(value)
+        except StopIteration as e:
+            self.finished, self.value = True, e.value
+            if self.done: self.done()
+        except BaseException as e:
+            self.finished = True
+            report(e)
+        else:
+            sys.stdout.flush()
+            if isinstance(w, Wait):
+                w.start(self.step, lambda e: self.step(exc=e))
+            else:                                   # an asyncio future
+                w._asyncio_future_blocking = False
+                w.add_done_callback(lambda f: self.step())
+
+
+def run_now(coro):
+    """For places Python cannot wait (lambdas, sort keys, __init__): run on without pausing."""
+    try:
+        while True: coro.send(None)
+    except StopIteration as e: return e.value
+
+
+def call(fn, *args, done=None):
+    """Call a student function from an event, passing only as many arguments as it accepts."""
+    try:
+        try:
+            ps = inspect.signature(fn).parameters.values()
+            if not any(p.kind == p.VAR_POSITIONAL for p in ps):
+                args = args[:sum(p.kind in (p.POSITIONAL_ONLY, p.POSITIONAL_OR_KEYWORD) for p in ps)]
+        except (TypeError, ValueError): pass
+        refresh()
+        r = fn(*args)
+    except BaseException as e:
+        report(e); return None
+    if inspect.iscoroutine(r):
+        return Task(r, done).value
+    if done: done()
+    return r
+
+
+async def _w(x):                                    # wraps calls that might wait
+    if inspect.isawaitable(x): x = await x
+    if _state.turtle and _host.tpending() > 50:
+        await Wait(lambda ok, bad: _host.tdrain(25, create_once_callable(lambda *_: ok())))
+        _state.last = time.perf_counter()
+    return x
+
+
+def _s(x): return run_now(x) if inspect.iscoroutine(x) else None if isinstance(x, Wait) else x
+def _cb(f): return (lambda *a, **k: _s(f(*a, **k))) if callable(f) else f
+
+
+async def _t():                                     # start of every while loop
+    if time.perf_counter() - _state.last > 0.08:
+        await sleep_ms(0)
+        _state.last = time.perf_counter()
+
+
+async def _drain():
+    if _state.turtle and _host.tpending() > 0:
+        await Wait(lambda ok, bad: _host.tdrain(0, create_once_callable(lambda *_: ok())))
+
+
+def _sleep(seconds=0):
+    async def go():
+        await _drain()
+        await sleep_ms(seconds * 1000)
+        _state.last = time.perf_counter()
+    return go()
+
+
+def _input(prompt=""):
+    async def go():
+        await _drain()
+        sys.stdout.write(str(prompt))
+        r = await ask()
+        return "" if r is None else r
+    return go()
+
+
+def ask(label="", can_cancel=False):
+    return Wait(lambda ok, bad: _host.ask(label, can_cancel, create_once_callable(lambda v=None: ok(v))))
+
+
+def _exit(code=None): raise SystemExit(code)
+
+
+time.sleep = _sleep
+B.update(input=_input, exit=_exit, quit=_exit, __w__=_w, __s__=_s, __t__=_t, __cb__=_cb)
+
+
+# ---------------------------------------------------------------- code transform
+TURTLE_WAITS = set("""forward fd back bk backward right rt left lt goto setpos setposition setx sety setheading seth
+home circle dot write stamp teleport undo update mainloop done exitonclick textinput numinput""".split())
+SYNC_CONSUMERS = {"sorted", "map", "filter", "min", "max", "sort", "reduce"}
+FN = (ast.FunctionDef, ast.AsyncFunctionDef)
+SCOPES = FN + (ast.Lambda, ast.ClassDef)
+
+
+def _name(f): return f.id if isinstance(f, ast.Name) else f.attr if isinstance(f, ast.Attribute) else None
+
+
+def _inside(fn):
+    """Nodes that run as part of this function itself (not nested functions)."""
+    todo = list(fn.body)
+    while todo:
+        n = todo.pop()
+        yield n
+        if not isinstance(n, SCOPES): todo.extend(ast.iter_child_nodes(n))
+
+
+def _forced_sync(fn):
+    if fn.name.startswith("__") and fn.name.endswith("__"): return True
+    if any(_name(d) in ("property", "setter", "getter", "cached_property") for d in fn.decorator_list): return True
+    return any(isinstance(n, (ast.Yield, ast.YieldFrom)) for n in _inside(fn))
+
+
+def find_waiting(trees, turtle):
+    names = {"sleep", "input"} | (TURTLE_WAITS if turtle else set())
+    fns, stored, loads = [], set(), set()
+    for tree in trees:
+        callees = {id(n.func) for n in ast.walk(tree) if isinstance(n, ast.Call)}
+        for n in ast.walk(tree):
+            if isinstance(n, FN): fns.append(n)
+            elif isinstance(n, ast.ImportFrom):
+                names |= {a.asname for a in n.names if a.asname and a.name in names}
+            elif isinstance(n, ast.arg): stored.add(n.arg)
+            elif isinstance(n, (ast.Name, ast.Attribute)):
+                nm = _name(n)
+                if isinstance(n.ctx, ast.Store): stored.add(nm)
+                elif id(n) not in callees: loads.add(nm)
+    dyn = False
+    marked = set()
+    while True:
+        size = len(names), len(marked), dyn
+        for fn in fns:
+            if fn in marked or _forced_sync(fn): continue
+            for n in _inside(fn):
+                if isinstance(n, ast.While) or isinstance(n, ast.Call) and (
+                        _name(n.func) in names or dyn and _name(n.func) is None):
+                    marked.add(fn); names.add(fn.name)
+                    if fn.name in loads: dyn = True     # passed around as a value
+                    break
+        if dyn: names |= stored
+        if size == (len(names), len(marked), dyn): return names, marked, dyn
+
+
+class Rewrite(ast.NodeTransformer):
+    def __init__(self, names, marked, dyn, top):
+        self.names, self.marked, self.dyn, self.can = names, marked, dyn, top
+
+    def scoped(self, nodes, can):
+        old, self.can = self.can, can
+        out = []
+        for n in nodes:
+            r = self.visit(n)
+            out.extend(r if isinstance(r, list) else [r] if r is not None else [])
+        self.can = old
+        return out
+
+    def visit_FunctionDef(self, n):
+        n.decorator_list = [self.visit(d) for d in n.decorator_list]
+        n.args = self.visit(n.args)
+        is_async = isinstance(n, ast.AsyncFunctionDef) or n in self.marked
+        n.body = self.scoped(n.body, is_async)
+        if is_async and isinstance(n, ast.FunctionDef):
+            n = ast.copy_location(ast.AsyncFunctionDef(**{f: getattr(n, f, None) for f in n._fields}), n)
+        return n
+    visit_AsyncFunctionDef = visit_FunctionDef
+
+    def visit_ClassDef(self, n):
+        n.bases = [self.visit(b) for b in n.bases]
+        n.body = self.scoped(n.body, False)
+        return n
+
+    def visit_Lambda(self, n):
+        n.body = self.scoped([n.body], False)[0]
+        return n
+
+    def visit_GeneratorExp(self, n):
+        old, self.can = self.can, False
+        self.generic_visit(n); self.can = old
+        return n
+
+    def visit_Await(self, n):
+        if isinstance(n.value, ast.Call): self.generic_visit(n.value)
+        else: self.generic_visit(n)
+        return n
+
+    def visit_While(self, n):
+        self.generic_visit(n)
+        if self.can:
+            t = ast.Expr(ast.Await(ast.Call(ast.Name("__t__", ast.Load()), [], [])))
+            n.body.insert(0, ast.fix_missing_locations(ast.copy_location(t, n)))
+        return n
+
+    def visit_Call(self, n):
+        self.generic_visit(n)
+        nm = _name(n.func)
+        wrap = lambda f, v: ast.copy_location(ast.Call(ast.copy_location(ast.Name(f, ast.Load()), n), [v], []), n)
+        if nm in SYNC_CONSUMERS:
+            fix = lambda a: wrap("__cb__", a) if _name(a) in self.names else a
+            n.args = [fix(a) for a in n.args]
+            for k in n.keywords: k.value = fix(k.value)
+        if nm in self.names or (nm is None and self.dyn):
+            return ast.copy_location(ast.Await(wrap("__w__", n)), n) if self.can else wrap("__s__", n)
+        return n
+
+    def visit_ImportFrom(self, n):
+        """p5 names are always available and mouseX etc. must stay live, so don't copy them."""
+        if n.module != "p5": return n
+        out = [ast.copy_location(ast.Assign([ast.Name(a.asname, ast.Store())], ast.Name(a.name, ast.Load())), n)
+               for a in n.names if a.asname and a.asname != a.name]
+        return [ast.fix_missing_locations(x) for x in out] or ast.copy_location(ast.Pass(), n)
+
+
+def build(tree, path, analysis, top):
+    tree = Rewrite(*analysis, top).visit(tree)
+    return compile(ast.fix_missing_locations(tree), path, "exec",
+                   flags=ast.PyCF_ALLOW_TOP_LEVEL_AWAIT if top else 0, dont_inherit=True)
+
+
+# ---------------------------------------------------------------- student's own modules
+class Finder(importlib.abc.MetaPathFinder, importlib.abc.Loader):
+    def find_spec(self, name, path=None, target=None):
+        p = f"{ROOT}/{name.replace('.', '/')}"
+        for f, pkg in ((p + ".py", False), (p + "/__init__.py", True)):
+            if os.path.isfile(f):
+                s = importlib.util.spec_from_file_location(name, f, loader=self,
+                                                           submodule_search_locations=[p] if pkg else None)
+                return s
+        hint = {"pygame": "pygame can't run in this player. Use p5 or turtle instead.",
+                "tkinter": "tkinter windows can't open in a web page. Use p5 or turtle instead."}.get(name)
+        if hint: raise ModuleNotFoundError(hint, name=name)
+
+    def create_module(self, spec): return None
+
+    def exec_module(self, m):
+        m.__dict__["__builtins__"] = B
+        if m.__file__ not in _state.code:
+            _state.code[m.__file__] = build(_state.trees[m.__file__], m.__file__, _state.analysis, False)
+        exec(_state.code[m.__file__], m.__dict__)
+
+
+sys.meta_path.insert(0, Finder())
+
+
+# ---------------------------------------------------------------- p5
+class P5Object:
+    """A p5 thing (image, vector, slider, sound...) usable from Python."""
+    def __init__(self, js): object.__setattr__(self, "_js", js)
+    def __getattr__(self, k):
+        if k.startswith("__"): raise AttributeError(k)
+        return wrap(getattr(self._js, k))
+    def __setattr__(self, k, v): setattr(self._js, k, unwrap(v))
+    def __getitem__(self, k):
+        v = getattr(self._js, k, None) if isinstance(k, str) else self._js[k]
+        if v is None: raise KeyError(k)
+        return wrap(v)
+    def __setitem__(self, k, v): setattr(self._js, k, unwrap(v)) if isinstance(k, str) else self._js.__setitem__(k, v)
+    def __contains__(self, k): return hasattr(self._js, k)
+    def __call__(self, *a): return wrap(self._js(*map(unwrap, a)))
+    def __eq__(self, o): return isinstance(o, P5Object) and self._js.js_id == o._js.js_id
+    def __hash__(self): return self._js.js_id
+    def __str__(self): return self._js.toString()
+    __repr__ = __str__
+    def _op(self, name, o):
+        c = self._js.copy(); getattr(c, name)(unwrap(o)); return P5Object(c)
+    def __add__(self, o): return self._op("add", o)
+    def __sub__(self, o): return self._op("sub", o)
+    def __mul__(self, o): return self._op("mult", o)
+    __rmul__ = __mul__
+    def __truediv__(self, o): return self._op("div", o)
+    def __neg__(self): return self._op("mult", -1)
+
+
+def wrap(v):
+    if not isinstance(v, JsProxy): return v
+    if Array.isArray(v): return [wrap(x) for x in v]
+    return v if hasattr(v, "BYTES_PER_ELEMENT") else P5Object(v)
+
+
+_PLAIN = (int, float, str, bool, type(None))
+
+
+def unwrap(v):
+    if isinstance(v, _PLAIN): return v
+    if isinstance(v, P5Object): return v._js
+    if isinstance(v, (list, tuple, range)): return to_js([unwrap(x) for x in v])
+    if isinstance(v, dict): return to_js({k: unwrap(x) for k, x in v.items()}, dict_converter=Object.fromEntries)
+    if callable(v): return create_proxy(lambda *a: call(v, *map(wrap, a)))
+    if hasattr(v, "__float__"): return float(v)
+    return v
+
+
+def _bind(f, name):
+    def g(*a, **kw):
+        if kw: raise TypeError(f"{name}() doesn't take named arguments")
+        for x in a:
+            if type(x) not in _PLAIN: a = [unwrap(x) for x in a]; break
+        return wrap(f(*a))
+    g.__name__ = g.__qualname__ = name
+    return g
+
+
+def refresh():
+    if _host.p5on: B.update(zip(LIVE, _host.live()))
+
+
+LIVE = list(_host.liveNames)
+EVENTS = """keyPressed keyReleased keyTyped mousePressed mouseReleased mouseClicked mouseMoved mouseDragged mouseWheel
+doubleClicked touchStarted touchMoved touchEnded windowResized""".split()
+
+
+def setup_p5():
+    for name, kind, val in _host.p5names():
+        if hasattr(builtins, name): continue        # keep Python's own print, map, min...
+        B[name] = _bind(val, name) if kind == "f" else wrap(val)
+    js_random, js_text = _host.p5call("random"), B["text"]
+    def random(*a):
+        if a and isinstance(a[0], (list, tuple, str, range)):
+            return a[0][int(js_random() * len(a[0]))] if a[0] else None
+        return js_random(*a)
+    def shuffle(xs, *_):
+        out = list(xs)
+        for i in range(len(out) - 1, 0, -1):
+            j = int(js_random() * (i + 1)); out[i], out[j] = out[j], out[i]
+        return out
+    def text(s, *a): return js_text(s if type(s) in (int, float, str) else str(s), *a)
+    def createCanvas(*a, _f=B["createCanvas"]):
+        r = _f(*a); refresh(); return r
+    def resizeCanvas(*a, _f=B["resizeCanvas"]): _f(*a); refresh()
+    def loadPixels(_f=B["loadPixels"]): _f(); refresh()
+    B.update(random=random, shuffle=shuffle, text=text, createCanvas=createCanvas, resizeCanvas=resizeCanvas,
+             loadPixels=loadPixels, run=lambda *a, **k: None)
+    refresh()
+
+
+class P5Module(types.ModuleType):
+    def __getattr__(self, k):
+        if k in B: return B[k]
+        try: return wrap(getattr(_host.p5class(), k))
+        except AttributeError: raise AttributeError(f"p5 has no command called '{k}'") from None
+
+
+sys.modules["p5"] = P5Module("p5")
+
+
+# ---------------------------------------------------------------- running
+class Out:
+    encoding = "utf-8"
+    def __init__(self, kind): self.kind = kind
+    def write(self, s): _host.write(s, self.kind); return len(s)
+    def flush(self): pass
+    def isatty(self): return False
+    def writable(self): return True
+
+
+sys.stdout, sys.stderr = Out("out"), Out("err")
+
+
+def report(e):
+    if isinstance(e, SystemExit):
+        stop(); _host.status("done"); return
+    line, where = None, "main.py"
+    if isinstance(e, SyntaxError) and (e.filename or "").startswith(ROOT):
+        line, where = e.lineno, os.path.relpath(e.filename, ROOT)
+    else:
+        for f in traceback.extract_tb(e.__traceback__):
+            if f.filename.startswith(ROOT): line, where = f.lineno, os.path.relpath(f.filename, ROOT)
+    msg = str(getattr(e, "message", e)) if isinstance(e, JsException) else \
+        "".join(traceback.TracebackException.from_exception(e).format_exception_only()).strip().split("\n")[-1]
+    src = linecache.getline(f"{ROOT}/{where}", line).strip() if line else ""
+    head = f"Error on line {line}" + (f" of {where}" if where != "main.py" else "") if line else "Error"
+    stop()
+    _host.error(f"{head}: {msg}" + (f"\n    {src}" if src else ""), line if where == "main.py" else None)
+
+
+def stop():
+    _state.gen += 1
+    _host.halt()
+
+
+def start(turtle, p5):
+    _state.gen += 1
+    _state.last = time.perf_counter()
+    _state.turtle = turtle
+    linecache.clearcache()
+    for k, m in list(sys.modules.items()):
+        if (getattr(m, "__file__", None) or "").startswith(ROOT): del sys.modules[k]
+    if "turtle" in sys.modules: sys.modules["turtle"]._restart()
+    os.chdir(ROOT)
+    for k in [k for k in B if k not in BASE]: del B[k]
+    try:
+        trees = _state.trees = {}
+        _state.code = {}
+        for d, _, fs in os.walk(ROOT):
+            for f in fs:
+                if f.endswith(".py"):
+                    p = f"{d}/{f}"
+                    with open(p, encoding="utf-8") as h: trees[p] = ast.parse(h.read(), p)
+        _state.analysis = find_waiting(trees.values(), turtle)
+        main = f"{ROOT}/main.py"
+        code = build(trees[main], main, _state.analysis, True)
+    except BaseException as e:
+        report(e); return
+    if p5: setup_p5()
+    ns = _state.ns = {"__name__": "__main__", "__file__": main, "__builtins__": B}
+    Task(_main(code, ns, p5))
+
+
+BASE = set(B)
+
+
+async def _main(code, ns, p5):
+    r = eval(code, ns)
+    if inspect.iscoroutine(r): await r
+    if p5:
+        async def user(name):
+            f = ns.get(name)
+            if callable(f):
+                r = f()
+                if inspect.isawaitable(r): await r
+        await user("preload")
+        while not _host.assetsReady(): await sleep_ms(15)
+        await user("setup")
+        for ev in EVENTS:
+            if callable(ns.get(ev)):
+                _host.on(ev, create_proxy(lambda e=None, ev=ev: call(ns[ev], wrap(e))))
+        draw = ns.get("draw")
+        if callable(draw):
+            def frame(*_):
+                _host.busy = True
+                call(draw, done=lambda: setattr(_host, "busy", False))
+            _host.draw(create_proxy(frame))
+            return _host.status("live")
+        if any(callable(ns.get(e)) for e in EVENTS): return _host.status("live")
+    await _drain()
+    if _state.turtle:
+        _host.trender()
+        if sys.modules["turtle"]._listening(): return _host.status("live")
+    _host.status("done")
+</script>
+<script type="text/plain" id="py-turtle">"""Python's turtle, redrawn for the browser. Moves update instantly here and are queued for
+animation by the page (player.js)."""
+import math, types
+import _host
+from pyodide.ffi import create_once_callable, to_js
+import _player as P
+
+Vec2D = None
+
+
+class Vec2D(tuple):
+    def __new__(cls, x, y): return tuple.__new__(cls, (x, y))
+    def __add__(self, o): return Vec2D(self[0] + o[0], self[1] + o[1])
+    def __sub__(self, o): return Vec2D(self[0] - o[0], self[1] - o[1])
+    def __mul__(self, o):
+        return self[0] * o[0] + self[1] * o[1] if isinstance(o, Vec2D) else Vec2D(self[0] * o, self[1] * o)
+    def __rmul__(self, o): return Vec2D(self[0] * o, self[1] * o)
+    def __neg__(self): return Vec2D(-self[0], -self[1])
+    def __abs__(self): return math.hypot(*self)
+    def rotate(self, a):
+        a = math.radians(a); c, s = math.cos(a), math.sin(a)
+        return Vec2D(self[0] * c - self[1] * s, self[0] * s + self[1] * c)
+    def __repr__(self): return "(%.2f,%.2f)" % self
+
+
+class TurtleGraphicsError(Exception): pass
+class Terminator(Exception): pass
+
+
+SPEEDS = {"fastest": 0, "fast": 10, "normal": 6, "slow": 3, "slowest": 1}
+KEYS = {"space": " ", "Return": "Enter", "BackSpace": "Backspace", "Up": "ArrowUp", "Down": "ArrowDown",
+        "Left": "ArrowLeft", "Right": "ArrowRight", "Shift_L": "Shift", "Shift_R": "Shift", "Control_L": "Control",
+        "Control_R": "Control", "Alt_L": "Alt", "Prior": "PageUp", "Next": "PageDown", "period": ".", "comma": ",",
+        "plus": "+", "minus": "-", "slash": "/", "equal": "="}
+
+
+class Shape:
+    def __init__(self, type_, data=None):
+        self._type, self._data = type_, [] if type_ == "compound" else data
+    def addcomponent(self, poly, fill, outline=None): self._data.append((poly, fill, outline or fill))
+
+
+class _Screen:
+    def __init__(self): self._reset()
+
+    def _reset(self):
+        self._turtles, self._tracer, self._mode, self._cmode = [], 1, "standard", 1.0
+        self._bg, self._bgpic, self._delay = "white", "nopic", 10
+        self._press, self._release, self._click, self._on, self._never = {}, {}, {}, False, None
+        self._shapes = {"classic", "arrow", "turtle", "circle", "square", "triangle", "blank"}
+
+    # window
+    def setup(self, width=0.5, height=0.75, startx=None, starty=None):
+        f = lambda v, full: int(v * full) if isinstance(v, float) and v <= 1 else int(v)
+        _host.tsize(f(width, 1000), f(height, 800))
+    def screensize(self, canvwidth=None, canvheight=None, bg=None):
+        if bg: self.bgcolor(bg)
+        if canvwidth is None: return self.window_width(), self.window_height()
+    def window_width(self): return _host.twidth()
+    def window_height(self): return _host.theight()
+    def title(self, t): _host.title(str(t))
+    def bgcolor(self, *c):
+        if not c: return self._bg
+        self._bg = self._color(c); _host.tpush("bg", 0, 0, self._bg)
+    def bgpic(self, name=None):
+        if name is None: return self._bgpic
+        self._bgpic = name; _host.tbgpic(None if name == "nopic" else name)
+    def mode(self, m=None):
+        if m is None: return self._mode
+        self._mode = m; self.reset()
+    def setworldcoordinates(self, llx, lly, urx, ury):
+        self._mode = "world"; _host.tworld(llx, lly, urx, ury)
+    def colormode(self, m=None):
+        if m is None: return self._cmode
+        if m not in (1, 1.0, 255): raise TurtleGraphicsError("colormode must be 1.0 or 255")
+        self._cmode = m
+    def _color(self, c):
+        if len(c) == 1: c = c[0]
+        if isinstance(c, str):
+            r = _host.tcolor(c)
+            if not r: raise TurtleGraphicsError(f"bad color string: {c}")
+            return r
+        try: r = [round(v * (255 if self._cmode != 255 else 1)) for v in c]
+        except TypeError: raise TurtleGraphicsError(f"bad color arguments: {c}") from None
+        if len(r) != 3 or not all(0 <= v <= 255 for v in r):
+            raise TurtleGraphicsError(f"bad color sequence: {c}" + (
+                " (call colormode(255) first to use 0-255 values)" if self._cmode != 255 else ""))
+        return "#%02x%02x%02x" % tuple(r)
+
+    # animation
+    def tracer(self, n=None, delay=None):
+        if n is None: return self._tracer
+        self._tracer = n; _host.tpush("tracer", 0, 0, n)
+    def delay(self, d=None):
+        if d is None: return self._delay
+        self._delay = d
+    def update(self):
+        _host.tpush("render", 0, 0, None)
+        async def go():
+            await P._drain(); await P.next_frame()
+        return go()
+
+    # drawing surface
+    def turtles(self): return list(self._turtles)
+    def clear(self):
+        for t in self._turtles: _host.tdrop(t._id)
+        self._turtles.clear(); _host.tpush("wipe", 0, 0, None)
+        self._press.clear(); self._release.clear(); self._click.clear()
+        self.bgcolor("white"); self.bgpic("nopic"); self.tracer(1)
+        if _anon[0]: _anon[0] = None
+    clearscreen = clear
+    def reset(self):
+        for t in self._turtles: t.reset()
+    resetscreen = reset
+    def register_shape(self, name, shape=None):
+        if shape is None: _host.timage(name)
+        elif isinstance(shape, Shape):
+            if shape._type == "image": _host.timage(name, shape._data)
+            else: _host.tshape(name, to_js([[list(map(list, p)), f, o] for p, f, o in shape._data]
+                               if shape._type == "compound" else [[list(map(list, shape._data)), None, None]]))
+        else: _host.tshape(name, to_js([[list(map(list, shape)), None, None]]))
+        self._shapes.add(name)
+    addshape = register_shape
+    def getshapes(self): return sorted(self._shapes)
+
+    # events
+    def listen(self, *_): self._on = True; _host.focus()
+    def _key(self, table, fun, key):
+        k = None if key is None else KEYS.get(key, key)
+        if fun is None: table.pop(k, None)
+        else: table[k] = fun
+        self._on = True
+    def onkey(self, fun, key): self._key(self._release, fun, key)
+    onkeyrelease = onkey
+    def onkeypress(self, fun, key=None): self._key(self._press, fun, key)
+    def onclick(self, fun, btn=1, add=None): self._click[btn] = [fun] if fun else []
+    onscreenclick = onclick
+    def ontimer(self, fun, t=0):
+        gen = P._state.gen
+        self._on = True
+        _host.timeout(t, create_once_callable(lambda *_: gen == P._state.gen and P.call(fun) and None))
+    def mainloop(self):
+        async def go():
+            await P._drain(); _host.trender(); _host.status("live")
+            await P.Wait(lambda ok, bad: setattr(self, "_never", ok))
+        return go()
+    done = mainloop
+    def bye(self):
+        n, self._never = self._never, None
+        if n: n()
+        else: raise SystemExit
+    def exitonclick(self):
+        self.onclick(lambda x, y: self.bye()); return self.mainloop()
+    def textinput(self, title, prompt):
+        async def go():
+            await P._drain(); return await P.ask(f"{title}: {prompt}", True)
+        return go()
+    def numinput(self, title, prompt, default=None, minval=None, maxval=None):
+        async def go():
+            await P._drain()
+            extra = ""
+            while True:
+                v = await P.ask(f"{title}: {prompt}{extra}", True)
+                if v is None: return None
+                if v == "" and default is not None: return float(default)
+                try: v = float(v)
+                except ValueError: extra = " (type a number)"; continue
+                if minval is not None and v < minval: extra = f" ({minval} or more)"
+                elif maxval is not None and v > maxval: extra = f" ({maxval} or less)"
+                else: return v
+        return go()
+    def getcanvas(self): raise TurtleGraphicsError("getcanvas() needs tkinter, which isn't available in the browser")
+
+
+class Turtle:
+    _next = 1
+
+    def __init__(self, shape="classic", undobuffersize=1000, visible=True):
+        self._id = Turtle._next; Turtle._next += 1
+        self.screen = _scr
+        _scr._turtles.append(self)
+        _host.tadd(self._id)
+        self._handlers = {"click": [], "release": [], "drag": []}
+        self._full = 360.0
+        self._start()
+        self.shape(shape)
+        if not visible: self.hideturtle()
+
+    def _start(self):
+        self._x = self._y = 0.0
+        self._h = 90.0 if _scr._mode == "logo" else 0.0      # degrees, anticlockwise from east
+        self._pen, self._size, self._pc, self._fc, self._speed = True, 1, "black", "black", 3
+        self._vis, self._stretch, self._tilt, self._fill, self._poly = True, (1, 1, 1), 0.0, None, None
+        self._undo, self._shape = [], getattr(self, "_shape", "classic")
+        self._look(); _host.tpush("jump", self._id, 0, to_js([0, 0, self._h]))
+
+    def _look(self):
+        _host.tpush("look", self._id, 0, to_js([self._shape, self._pc, self._fc, self._vis, *self._stretch, self._tilt]))
+
+    def _save(self, item=0):
+        self._undo.append((self._x, self._y, self._h, item)); del self._undo[:-1000]
+
+    # moving
+    def _move(self, x, y, undo=True):
+        x, y = float(x), float(y)
+        d = math.hypot(x - self._x, y - self._y)
+        s = self._speed
+        ms = (1 + int(d / (3 * 1.1 ** s * s))) * 10 if s else 2
+        item = _host.titem() if self._pen else 0
+        if undo: self._save(item)
+        _host.tmove(self._id, ms, x, y, item, self._pc, self._size)
+        self._x, self._y = x, y
+        if self._fill is not None: self._fill[1].append((x, y))
+        if self._poly is not None: self._poly.append((x, y))
+    def _turn(self, deg, undo=True):
+        if undo: self._save()
+        s = self._speed
+        self._h = (self._h + deg) % 360
+        _host.tpush("turn", self._id, (1 + int(abs(deg) / (3 * s))) * 10 if s else 0, deg)
+    def _deg(self, a): return a * 360.0 / self._full
+
+    def forward(self, distance):
+        a = math.radians(self._h)
+        self._move(self._x + distance * math.cos(a), self._y + distance * math.sin(a))
+    fd = forward
+    def back(self, distance): self.forward(-distance)
+    bk = backward = back
+    def left(self, angle): self._turn(self._deg(angle))
+    lt = left
+    def right(self, angle): self._turn(-self._deg(angle))
+    rt = right
+    def goto(self, x, y=None):
+        if y is None: x, y = x
+        self._move(x, y)
+    setpos = setposition = goto
+    def teleport(self, x=None, y=None, *, fill_gap=False):
+        p, self._pen = self._pen, False
+        s, self._speed = self._speed, 0
+        self._move(self._x if x is None else x, self._y if y is None else y)
+        self._pen, self._speed = p, s
+    def setx(self, x): self._move(x, self._y)
+    def sety(self, y): self._move(self._x, y)
+    def setheading(self, a):
+        a = self._deg(a)
+        a = 90 - a if _scr._mode == "logo" else a
+        self._turn((a - self._h + 180) % 360 - 180)
+    seth = setheading
+    def home(self): self._move(0, 0); self.setheading(0)
+    def circle(self, radius, extent=None, steps=None):
+        e = 360.0 if extent is None else self._deg(extent)
+        if steps is None: steps = 1 + int(min(11 + abs(radius) / 6.0, 59.0) * abs(e) / 360)
+        w = e / steps
+        l = 2 * radius * math.sin(math.radians(w / 2))
+        if radius < 0: l, w = -l, -w
+        l = abs(l) if e >= 0 else -abs(l)
+        s = self._speed
+        self._h = (self._h + w / 2) % 360; _host.tpush("turn", self._id, 0, w / 2)
+        for _ in range(steps):
+            self.forward(l)
+            self._h = (self._h + w) % 360; _host.tpush("turn", self._id, 0, w)
+        self._h = (self._h - w / 2) % 360; _host.tpush("turn", self._id, 0, -w / 2)
+    def speed(self, s=None):
+        if s is None: return self._speed
+        s = SPEEDS.get(s, s)
+        self._speed = round(s) if 0.5 < s < 10.5 else 0
+    def undo(self):
+        if not self._undo: return
+        x, y, h, item = self._undo.pop()
+        if item: _host.tpush("drop", 0, 0, item)
+        self._x, self._y, self._h = x, y, h
+        _host.tpush("jump", self._id, 0 if not self._speed else 20, to_js([x, y, h]))
+    def undobufferentries(self): return len(self._undo)
+    def setundobuffer(self, size): self._undo.clear()
+
+    # asking
+    def position(self): return Vec2D(self._x, self._y)
+    pos = position
+    def xcor(self): return self._x
+    def ycor(self): return self._y
+    def heading(self):
+        h = (90 - self._h) % 360 if _scr._mode == "logo" else self._h
+        return round(h * self._full / 360, 10) % self._full
+    def _xy(self, x, y):
+        if isinstance(x, Turtle): return x._x, x._y
+        return x if y is None else (x, y)
+    def distance(self, x, y=None):
+        x, y = self._xy(x, y); return math.hypot(x - self._x, y - self._y)
+    def towards(self, x, y=None):
+        x, y = self._xy(x, y)
+        a = math.degrees(math.atan2(y - self._y, x - self._x)) % 360
+        return ((90 - a) % 360 if _scr._mode == "logo" else a) * self._full / 360
+    def degrees(self, full=360.0): self._full = float(full)
+    def radians(self): self._full = 2 * math.pi
+
+    # pen
+    def pendown(self): self._pen = True
+    pd = down = pendown
+    def penup(self): self._pen = False
+    pu = up = penup
+    def isdown(self): return self._pen
+    def pensize(self, w=None):
+        if w is None: return self._size
+        self._size = w
+    width = pensize
+    def pencolor(self, *c):
+        if not c: return self._pc
+        self._pc = _scr._color(c); self._look()
+    def fillcolor(self, *c):
+        if not c: return self._fc
+        self._fc = _scr._color(c); self._look()
+    def color(self, *c):
+        if not c: return self._pc, self._fc
+        if len(c) == 2: self._pc, self._fc = _scr._color(c[:1]), _scr._color(c[1:])
+        else: self._pc = self._fc = _scr._color(c)
+        self._look()
+    def pen(self, pen=None, **kw):
+        if not pen and not kw:
+            return dict(shown=self._vis, pendown=self._pen, pencolor=self._pc, fillcolor=self._fc,
+                        pensize=self._size, speed=self._speed)
+        d = {**(pen or {}), **kw}
+        for k, f in (("pencolor", self.pencolor), ("fillcolor", self.fillcolor), ("pensize", self.pensize), ("speed", self.speed)):
+            if k in d: f(d[k])
+        if "pendown" in d: self._pen = d["pendown"]
+        if "shown" in d: self._vis = d["shown"]; self._look()
+
+    # filling and marks
+    def filling(self): return self._fill is not None
+    def begin_fill(self):
+        i = _host.titem(); self._fill = (i, [(self._x, self._y)])
+        _host.tpush("hold", self._id, 0, i)
+    def end_fill(self):
+        if self._fill is None: return
+        i, pts = self._fill; self._fill = None
+        if len(pts) > 2: _host.tpush("fill", self._id, 0, to_js([i, self._fc, [list(p) for p in pts]]))
+    def dot(self, size=None, *c):
+        if size is not None and not isinstance(size, (int, float)): c, size = (size, *c), None
+        size = max(self._size + 4, 2 * self._size) if size is None else size
+        i = _host.titem(); self._save(i)
+        _host.tpush("dot", self._id, 0, to_js([i, self._x, self._y, size, _scr._color(c) if c else self._pc]))
+    def stamp(self):
+        i = _host.titem(); self._save(i)
+        _host.tpush("stamp", self._id, 0, i); return i
+    def clearstamp(self, i): _host.tpush("drop", 0, 0, i)
+    def clearstamps(self, n=None): _host.tpush("dropstamps", self._id, 0, n)
+    def write(self, arg, move=False, align="left", font=("Arial", 8, "normal")):
+        font = (font,) if isinstance(font, str) else tuple(font)
+        fam, size, style = (font + ("Arial", 8, "normal")[len(font):])[:3]
+        i = _host.titem(); self._save(i)
+        w = _host.twrite(self._id, i, self._x, self._y, str(arg), align.lower(), str(fam), abs(size),
+                         " ".join(font[2:]) or style, self._pc)
+        if move: self._move(self._x + w * {"left": 1, "center": .5, "right": 0}.get(align, 1), self._y, False)
+    def clear(self): self._fill = None; self._undo.clear(); _host.tpush("clear", self._id, 0, None)
+    def reset(self): self.clear(); self._start()
+
+    # look
+    def hideturtle(self): self._vis = False; self._look()
+    ht = hideturtle
+    def showturtle(self): self._vis = True; self._look()
+    st = showturtle
+    def isvisible(self): return self._vis
+    def shape(self, name=None):
+        if name is None: return self._shape
+        if name not in _scr._shapes: raise TurtleGraphicsError(f"There is no shape named {name}")
+        self._shape = name; self._look()
+    def shapesize(self, wid=None, len_=None, outline=None, *, stretch_wid=None, stretch_len=None):
+        w, l = wid if wid is not None else stretch_wid, len_ if len_ is not None else stretch_len
+        if w is None and l is None and outline is None: return self._stretch
+        a, b, o = self._stretch
+        self._stretch = (w if w is not None else a, l if l is not None else w if w is not None else b,
+                         outline if outline is not None else o)
+        self._look()
+    turtlesize = shapesize
+    def resizemode(self, m=None): return "user" if m is None else None
+    def tilt(self, a): self._tilt += self._deg(a); self._look()
+    def tiltangle(self, a=None):
+        if a is None: return self._tilt
+        self._tilt = self._deg(a); self._look()
+    settiltangle = tiltangle
+    def begin_poly(self): self._poly = [(self._x, self._y)]
+    def end_poly(self): self._last = tuple(self._poly or ()); self._poly = None
+    def get_poly(self): return getattr(self, "_last", None)
+
+    # events and copies
+    def onclick(self, fun, btn=1, add=None): self._on("click", fun, add)
+    def onrelease(self, fun, btn=1, add=None): self._on("release", fun, add)
+    def ondrag(self, fun, btn=1, add=None): self._on("drag", fun, add)
+    def _on(self, k, fun, add):
+        self._handlers[k] = (self._handlers[k] if add else []) + ([fun] if fun else []); _scr._on = True
+    def clone(self):
+        t = Turtle(self._shape)
+        for k in "_pen _size _pc _fc _speed _vis _stretch _tilt _full _x _y _h".split(): setattr(t, k, getattr(self, k))
+        t._look(); _host.tpush("jump", t._id, 0, to_js([t._x, t._y, t._h])); return t
+    def getscreen(self): return _scr
+    def getturtle(self): return self
+    getpen = getturtle
+
+
+Pen = RawTurtle = RawPen = Turtle
+_scr = _Screen()
+_anon = [None]
+_drag = [None]
+
+
+def Screen(): return _scr
+
+
+def _restart():
+    _scr._reset(); _anon[0] = _drag[0] = None
+
+
+def _listening():
+    return bool(_scr._on or _scr._press or _scr._release or any(_scr._click.values()))
+
+
+def _event(kind, a, b, btn=1):
+    if kind in ("keydown", "keyup"):
+        t = _scr._press if kind == "keydown" else _scr._release
+        f = t.get(a) or t.get(None)
+        if f: P.call(f)
+        return
+    if kind == "down":
+        for t in reversed(_scr._turtles):
+            if t._vis and _host.thit(t._id, a, b) and any(t._handlers.values()):
+                _drag[0] = t
+                for f in t._handlers["click"]: P.call(f, a, b)
+                break
+        for f in _scr._click.get(btn, []): P.call(f, a, b)
+    elif _drag[0]:
+        for f in _drag[0]._handlers["drag" if kind == "move" else "release"]: P.call(f, a, b)
+        if kind == "up": _drag[0] = None
+
+
+def _expose():
+    def for_turtle(n):
+        def f(*a, **k):
+            if _anon[0] is None: _anon[0] = Turtle()
+            return getattr(_anon[0], n)(*a, **k)
+        f.__name__ = n; return f
+    def for_screen(n):
+        def f(*a, **k): return getattr(_scr, n)(*a, **k)
+        f.__name__ = n; return f
+    g = globals()
+    for n in dir(_Screen):
+        if not n.startswith("_") and n not in ("clear", "reset", "onclick"): g[n] = for_screen(n)
+    for n in dir(Turtle):
+        if not n.startswith("_"): g[n] = for_turtle(n)
+    return [k for k in g if not k.startswith("_") and k not in ("math", "types", "to_js", "create_once_callable", "P")]
+
+
+__all__ = _expose()
+</script>
+<script>/* Page side of the Python player. Receives {type:"run", code, files, base} from the parent page. */
+(() => {
+  const PYODIDE = "https://cdn.jsdelivr.net/pyodide/v314.0.8/full/";
+  const P5 = "https://cdn.jsdelivr.net/npm/p5@1.11.13/lib/";
+  const $ = (id) => document.getElementById(id);
+  const stage = $("stage"), out = $("out"), con = $("console");
+  const tell = (type, extra) => parent.postMessage({ source: "python-player", type, ...extra }, "*");
+
+  // ------------------------------------------------------------ console
+  let pending = [], scheduled = false, muted = false;
+  function flush() {
+    scheduled = false;
+    const frag = document.createDocumentFragment();
+    for (const [text, cls] of pending) {
+      const s = document.createElement("span");
+      s.className = cls; s.textContent = text; frag.append(s);
+    }
+    if (pending.length) tell("output", { text: pending.map((p) => p[0]).join("") });
+    pending = [];
+    out.insertBefore(frag, out.querySelector("input"));
+    while (out.childNodes.length > 1500) out.firstChild.remove();
+    out.scrollTop = out.scrollHeight;
+  }
+  function print(text, cls) {
+    if (muted || !text) return;
+    const last = pending[pending.length - 1];
+    if (last && last[1] === cls && last[0].length < 4000) last[0] += text; else pending.push([text, cls]);
+    if (pending.length > 1500) pending.splice(0, pending.length - 1500);
+    if (!scheduled) { scheduled = true; setTimeout(flush, 30); }
+  }
+  /** Which screen is showing. A choice made with the tabs sticks until a different kind of program runs. */
+  let view = "canvas", chosen = null;
+  function show(v, byUser) {
+    if (byUser) chosen = { mode, v };
+    view = v; con.hidden = v !== "output";
+    tell("view", { view: v });
+    if (v === "output") { out.scrollTop = out.scrollHeight; focusInput(); }
+  }
+  const focusInput = () => out.querySelector("input")?.focus({ preventScroll: true });
+  addEventListener("focus", () => setTimeout(focusInput));
+  con.addEventListener("click", () => { if (!String(getSelection())) focusInput(); });
+
+  // ------------------------------------------------------------ shared state
+  let py, runtime, turtleMod, p5i = null, mode = "text", files = {}, base = "", timers = new Set(), frames = new Set(), run = 0;
+  const loading = (msg) => { $("loading").hidden = !msg; if (msg) $("loadmsg").textContent = msg; };
+  const scripts = {};
+  const script = (src) => (scripts[src] ??= new Promise((ok, bad) => {
+    const s = document.createElement("script");
+    s.src = src; s.crossOrigin = "anonymous"; s.onload = ok;
+    s.onerror = () => { delete scripts[src]; bad(new Error("Couldn't load " + src + ". Check the internet connection.")); };
+    document.head.append(s);
+  }));
+  const clean = (p) => String(p).replace(/^\.?\//, "");
+  /** Turns "assets/cat.png" into a URL: uploaded files first, then the project's folder. */
+  function url(path) {
+    if (/^(https?:|data:|blob:)/.test(path)) return path;
+    const p = clean(path);
+    const hit = files[p] ? p : Object.keys(files).find((k) => k.split("/").pop() === p.split("/").pop());
+    if (hit) {
+      const f = files[hit];
+      if (f.url) return f.url;
+      return (f.blob ??= URL.createObjectURL(new Blob([f.data], { type: f.type || "" })));
+    }
+    if (!base) throw new Error(`Can't find the file "${path}". Has it been added to the project?`);
+    return new URL(p, base).href;
+  }
+  function fit(w, h) { return Math.min(innerWidth / w, innerHeight / h); }
+
+  // ------------------------------------------------------------ p5
+  const P = () => window.p5;
+  const LIVE = ["frameCount", "deltaTime", "focused", "width", "height", "windowWidth", "windowHeight", "displayWidth",
+    "displayHeight", "mouseX", "mouseY", "pmouseX", "pmouseY", "winMouseX", "winMouseY", "pwinMouseX", "pwinMouseY", "movedX",
+    "movedY", "mouseButton", "mouseIsPressed", "key", "keyCode", "keyIsPressed", "touches", "pixels", "deviceOrientation",
+    "accelerationX", "accelerationY", "accelerationZ", "rotationX_", "turnAxis"];
+  async function loadP5(code) {
+    if (!window.p5) {
+      await script(P5 + "p5.min.js");
+      new Function($("p5learn").textContent)();
+      const proto = p5.prototype;
+      // The canvas may be scaled to fit, so flip the mouse after p5 has worked out its position.
+      proto._updateNextMouseCoords = function (e) {
+        this.__updateNextMouseCoords(e);
+        if (this._coordinateMode === this.BOTTOM_LEFT && !this._renderer?.isP3D && this._curElement !== null
+          && (!e.touches || e.touches.length)) {
+          this._setProperty("mouseY", this.height - this.mouseY);
+          this._setProperty("movedY", this.mouseY - this.pmouseY);
+        }
+      };
+      const redraw = proto.redraw;
+      proto.redraw = function () { if (!host.busy) redraw.apply(this, arguments); };
+      for (const [kind, raw] of [["loadImage", "_loadImage"], ["loadFont", "_loadFont"], ["loadSound", "_loadSound"]])
+        proto[kind] = function (path, name) {
+          const src = path === "Press Start 2P" ? "https://cdn.jsdelivr.net/gh/StriveMath/fonts/Press_Start_2P/PressStart2P-Regular.ttf" : url(path);
+          this._assetsRemaining++;
+          const done = (x) => { this._assetsRemaining--; if (typeof name === "function") name(x); };
+          const load = kind === "loadSound" ? p5.prototype._loadSound ?? this.__sound : p5.prototype[raw];
+          const r = load.call(this, src, done, () => host.error(`Couldn't load "${path}"`, null, true));
+          if (typeof name !== "function") this.assets[name ?? path] = r;
+          return r;
+        };
+      proto.mouse ??= proto.mouseAfterTransform;
+    }
+    if (/\b(loadSound|p5\.\w*(Oscillator|Sound|Mic|Amplitude|FFT|Env|Noise)|userStartAudio)\b/.test(code) && !p5.SoundFile) {
+      const mine = p5.prototype.loadSound;
+      await script(P5 + "addons/p5.sound.min.js");
+      p5.prototype._loadSound = p5.prototype.loadSound; p5.prototype.loadSound = mine;
+    }
+  }
+  function startP5() {
+    p5.prototype.assets = {};
+    const node = document.createElement("div");
+    node.id = "sketch"; stage.append(node);
+    const started = new Promise((ok) => { p5i = new p5((s) => { s.setup = () => { s.noLoop(); setTimeout(ok, 0); }; }, node); });
+    p5i._assetsRemaining = 0;
+    node.querySelectorAll("canvas").forEach((c) => (c.style.visibility = "hidden"));
+    for (const n of ["createCanvas", "resizeCanvas"]) {
+      const f = p5i[n].bind(p5i);
+      p5i[n] = (...a) => { const r = f(...a); p5i.canvas.style.visibility = "visible"; fitP5(); return r; };
+    }
+    return started;
+  }
+  function fitP5() {
+    if (!p5i?.canvas || p5i.canvas.style.visibility === "hidden") return;
+    const { width: w, height: h } = p5i, k = Math.min(fit(w, h), 3);
+    p5i.canvas.style.width = w * k + "px"; p5i.canvas.style.height = h * k + "px";
+  }
+  let ready = false;
+
+  // ------------------------------------------------------------ turtle
+  const T = {};
+  const POLY = {
+    arrow: [[-10, 0], [10, 0], [0, 10]],
+    turtle: [[0, 16], [-2, 14], [-1, 10], [-4, 7], [-7, 9], [-9, 8], [-6, 5], [-7, 1], [-5, -3], [-8, -6], [-6, -8], [-4, -5], [0, -7],
+      [4, -5], [6, -8], [8, -6], [5, -3], [7, 1], [6, 5], [9, 8], [7, 9], [4, 7], [1, 10], [2, 14]],
+    circle: Array.from({ length: 24 }, (_, i) => [10 * Math.cos(i * Math.PI / 12), 10 * Math.sin(i * Math.PI / 12)]),
+    square: [[10, -10], [10, 10], [-10, 10], [-10, -10]],
+    triangle: [[10, -5.77], [0, 11.55], [-10, -5.77]],
+    classic: [[0, 0], [-5, -9], [0, -7], [5, -9]], blank: [],
+  };
+  function startTurtle() {
+    const c = document.createElement("canvas"); c.id = "turtle"; stage.append(c);
+    Object.assign(T, { c, g: c.getContext("2d"), back: document.createElement("canvas"), items: new Map(), turtles: new Map(), q: [], qms: 0,
+      used: 0, waits: [], tracer: 1, bg: "#ffffff", pic: null, next: 1, dirty: true, rebuild: true, size: null, world: null, images: {},
+      shapes: Object.fromEntries(Object.entries(POLY).map(([k, v]) => [k, [[v, null, null]]])), last: performance.now(), on: true });
+    layout();
+    const pos = (e) => { const r = c.getBoundingClientRect(); return toWorld((e.clientX - r.left) * T.W / r.width, (e.clientY - r.top) * T.H / r.height); };
+    const send = (kind, e) => ready && turtleMod._event(kind, ...pos(e), [1, 2, 3][e.button] ?? 1);
+    c.onpointerdown = (e) => { c.setPointerCapture(e.pointerId); send("down", e); };
+    c.onpointermove = (e) => e.buttons && send("move", e);
+    c.onpointerup = (e) => send("up", e);
+    c.oncontextmenu = (e) => e.preventDefault();
+    requestAnimationFrame(loop);
+  }
+  function layout() {
+    const s = T.size;
+    // Default window: at least 700 x 600 turtle steps, more if there is room.
+    const k = s ? fit(...s) : Math.min(1, fit(700, 600));
+    [T.W, T.H] = s ?? [Math.floor(innerWidth / k), Math.floor(innerHeight / k)];
+    T.k = Math.min(k, 2) * devicePixelRatio;
+    T.c.style.width = T.W * Math.min(k, 2) + "px"; T.c.style.height = T.H * Math.min(k, 2) + "px";
+    for (const c of [T.c, T.back]) { c.width = Math.round(T.W * T.k); c.height = Math.round(T.H * T.k); }
+    T.rebuild = T.dirty = true;
+  }
+  const sx = () => (T.world ? T.W / (T.world[2] - T.world[0]) : 1), sy = () => (T.world ? T.H / (T.world[3] - T.world[1]) : 1);
+  const X = (x) => (T.world ? (x - T.world[0]) * sx() : T.W / 2 + x), Y = (y) => (T.world ? T.H - (y - T.world[1]) * sy() : T.H / 2 - y);
+  const toWorld = (px, py) => (T.world ? [T.world[0] + px / sx(), T.world[1] + (T.H - py) / sy()] : [px - T.W / 2, T.H / 2 - py]);
+  function sprite(g, t) {
+    const parts = T.shapes[t.shape], img = T.images[t.shape];
+    if (img) { if (img.complete && img.naturalWidth) g.drawImage(img, X(t.x) - img.width / 2, Y(t.y) - img.height / 2); return; }
+    const a = (t.h + t.tilt) * Math.PI / 180, f = [Math.cos(a), -Math.sin(a)], r = [Math.sin(a), Math.cos(a)];
+    for (const [pts, fill, line] of parts ?? []) {
+      if (!pts.length) continue;
+      g.beginPath();
+      for (const [u, v] of pts) g.lineTo(X(t.x) + v * t.sl * f[0] + u * t.sw * r[0], Y(t.y) + v * t.sl * f[1] + u * t.sw * r[1]);
+      g.closePath();
+      g.fillStyle = fill ?? t.fc; g.fill();
+      g.strokeStyle = line ?? t.pc; g.lineWidth = t.o; g.lineJoin = "round"; if (t.o > 0) g.stroke();
+    }
+  }
+  function draw(g, i) {
+    if (i.k === "line") {
+      g.beginPath(); g.moveTo(X(i.a), Y(i.b)); g.lineTo(X(i.x), Y(i.y));
+      g.strokeStyle = i.c; g.lineWidth = i.w; g.lineCap = "round"; g.stroke();
+    } else if (i.k === "fill") {
+      g.beginPath(); i.p.forEach(([x, y]) => g.lineTo(X(x), Y(y))); g.closePath(); g.fillStyle = i.c; g.fill("evenodd");
+    } else if (i.k === "dot") {
+      g.beginPath(); g.arc(X(i.x), Y(i.y), i.d / 2, 0, 7); g.fillStyle = i.c; g.fill();
+    } else if (i.k === "text") {
+      g.font = i.f; g.textAlign = i.al; g.textBaseline = "alphabetic"; g.fillStyle = i.c;
+      const ls = i.s.split("\n"); ls.forEach((s, n) => g.fillText(s, X(i.x), Y(i.y) - i.d * 0.22 - (ls.length - 1 - n) * i.d * 1.2));
+    } else if (i.k === "stamp") sprite(g, i.t);
+  }
+  const add = (id, item) => { T.items.set(id, item); if (!T.rebuild) { const g = T.back.getContext("2d"); g.setTransform(T.k, 0, 0, T.k, 0, 0); draw(g, item); } T.dirty = true; };
+  function paint() {
+    if (T.rebuild) {
+      const g = T.back.getContext("2d");
+      g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, T.back.width, T.back.height); g.setTransform(T.k, 0, 0, T.k, 0, 0);
+      T.items.forEach((i) => draw(g, i)); T.rebuild = false;
+    }
+    const g = T.g;
+    g.setTransform(T.k, 0, 0, T.k, 0, 0); g.fillStyle = T.bg; g.fillRect(0, 0, T.W, T.H);
+    if (T.pic?.complete && T.pic.naturalWidth) g.drawImage(T.pic, (T.W - T.pic.width) / 2, (T.H - T.pic.height) / 2);
+    g.setTransform(1, 0, 0, 1, 0, 0); g.drawImage(T.back, 0, 0); g.setTransform(T.k, 0, 0, T.k, 0, 0);
+    if (T.live) draw(g, T.live);
+    T.turtles.forEach((t) => t.vis && sprite(g, t));
+    T.dirty = false;
+  }
+  /** Applies one queued step; f (0-1) is how far through its animation it is. */
+  function apply(o, f) {
+    const t = T.turtles.get(o.id), v = o.v;
+    if (o.op === "move" && t) {
+      o.from ??= [t.x, t.y];
+      const [a, b] = o.from; t.x = a + (v.x - a) * f; t.y = b + (v.y - b) * f;
+      const line = v.item && { k: "line", o: o.id, a, b, x: t.x, y: t.y, c: v.c, w: v.w };
+      if (f < 1) T.live = line || null; else { T.live = null; if (line) add(v.item, line); }
+    } else if (o.op === "turn" && t) { o.from ??= t.h; t.h = o.from + v * f; }
+    else if (o.op === "jump" && t) [t.x, t.y, t.h] = v;
+    else if (o.op === "look" && t) [t.shape, t.pc, t.fc, t.vis, t.sw, t.sl, t.o, t.tilt] = v;
+    else if (o.op === "bg") T.bg = v;
+    else if (o.op === "hold") T.items.set(v, { k: "none", o: o.id });
+    else if (o.op === "fill") { T.items.set(v[0], { k: "fill", o: o.id, c: v[1], p: v[2] }); T.rebuild = true; }
+    else if (o.op === "dot") add(v[0], { k: "dot", o: o.id, x: v[1], y: v[2], d: v[3], c: v[4] });
+    else if (o.op === "text") add(v.i, { ...v, o: o.id });
+    else if (o.op === "stamp" && t) add(v, { k: "stamp", o: o.id, t: { ...t } });
+    else if (o.op === "drop") { T.items.delete(v); T.rebuild = true; }
+    else if (o.op === "dropstamps") {
+      let ids = [...T.items].filter(([, i]) => i.k === "stamp" && i.o === o.id).map(([k]) => k);
+      if (v != null) ids = v >= 0 ? ids.slice(0, v) : ids.slice(v);
+      ids.forEach((i) => T.items.delete(i)); T.rebuild = true;
+    } else if (o.op === "clear") { T.items.forEach((i, k) => i.o === o.id && T.items.delete(k)); T.rebuild = true; }
+    else if (o.op === "wipe") { T.items.clear(); T.rebuild = true; }
+    else if (o.op === "remove") T.turtles.delete(o.id);
+    else if (o.op === "tracer") { T.tracer = v; if (v) T.dirty = true; }
+    else if (o.op === "render") { T.dirty = true; paint(); return; }
+    if (T.tracer) T.dirty = true;
+  }
+  const cost = (o) => (T.tracer === 1 || T.tracer === true ? o.ms : 0);
+  function pump(ms) {
+    while (T.q.length) {
+      const o = T.q[0], need = cost(o);
+      if (T.used + ms < need) { T.used += ms; apply(o, T.used / need); break; }
+      ms -= need - T.used; T.used = 0; apply(o, 1); T.q.shift(); T.qms -= o.ms;
+    }
+    if (!T.q.length) T.qms = 0;
+    settle();
+  }
+  function settle() {
+    for (const w of T.waits.splice(0)) if (!T.q.length || (w.limit > 0 && T.qms <= w.limit)) w.cb(); else T.waits.push(w);
+  }
+  function push(op, id, ms, v) {
+    const o = { op, id, ms, v };
+    if (!T.q.length && !cost(o)) return apply(o, 1);
+    T.q.push(o); T.qms += cost(o);
+  }
+  function loop(now) {
+    if (mode !== "turtle" || !T.on) return;
+    pump(Math.min(now - T.last, 50)); T.last = now;
+    if (T.dirty && T.tracer) paint();
+    requestAnimationFrame(loop);
+  }
+  const probe = document.createElement("canvas").getContext("2d");
+  const image = (path) => { const i = new Image(); i.onload = () => (T.dirty = T.rebuild = true); i.onerror = () => host.error(`Couldn't load "${path}"`, null, true); i.src = url(path); return i; };
+  const js = (v) => (v?.toJs ? v.toJs() : v);
+
+  // ------------------------------------------------------------ what Python can call
+  const host = {
+    busy: false, liveNames: LIVE,
+    get p5on() { return !!p5i; },
+    timeout(ms, cb) { const mine = run, id = setTimeout(() => { timers.delete(id); if (mine === run) cb(); }, ms); timers.add(id); },
+    frame(cb) { const mine = run, id = requestAnimationFrame(() => { frames.delete(id); if (mine === run) cb(); }); frames.add(id); },
+    write: (s, kind) => print(s, kind),
+    error(msg, line, stop) {
+      print((msg + "\n"), "err"); tell("error", { message: msg, line: line ?? null });
+      if (stop) { runtime.stop(); }
+      status("error"); show("output"); loading(null);
+    },
+    status: (s) => status(s),
+    focus: () => window.focus(), title: (t) => tell("title", { title: t }),
+    /** Typed straight into the console line. Escape cancels turtle's textinput() and numinput(). */
+    ask(label, canCancel, cb) {
+      const mine = run, before = view;
+      if (label) print(label + " ", "out");
+      flush();
+      const i = document.createElement("input");
+      i.setAttribute("aria-label", label || "Type your answer and press Enter"); i.autocomplete = "off"; i.spellcheck = false;
+      if (canCancel) i.placeholder = "Esc to cancel";
+      const grow = () => { i.style.width = Math.max(i.value.length, i.placeholder.length) + 2 + "ch"; out.scrollTop = out.scrollHeight; };
+      i.oninput = grow; out.append(i); grow();
+      show("output"); tell("ask");
+      i.onkeydown = (e) => {
+        e.stopPropagation();
+        if (e.key !== "Enter" && !(e.key === "Escape" && canCancel)) return;
+        e.preventDefault(); i.remove();
+        if (mine !== run) return;
+        const v = e.key === "Enter" ? i.value : null;
+        print((v ?? "") + "\n", "in"); flush();
+        if (before === "canvas" && mode !== "text") { show("canvas"); window.focus(); }
+        cb(v);
+      };
+    },
+    halt() { run++; timers.forEach(clearTimeout); frames.forEach(cancelAnimationFrame); timers.clear(); frames.clear(); host.busy = false; out.querySelector("input")?.remove(); ready = false; if (p5i) { p5i.noLoop(); } if (T.waits) { T.waits = []; } },
+    // p5
+    p5class: () => window.p5,
+    p5call: (n) => p5i[n].bind(p5i),
+    p5names() {
+      const r = [], skip = new Set([...LIVE, "constructor", "remove", "setup", "draw", "preload", "canvas", "assets", "registerMethod", "registerPreloadMethod", "registerPromisePreload", "unregisterMethod"]);
+      for (let o = p5i; o && o !== Object.prototype; o = Object.getPrototypeOf(o))
+        for (const n of Object.getOwnPropertyNames(o)) {
+          if (skip.has(n) || n[0] === "_") continue;
+          skip.add(n);
+          const v = p5i[n];
+          if (typeof v === "function") r.push([n, "f", v.bind(p5i)]); else if (["number", "string", "boolean"].includes(typeof v)) r.push([n, "v", v]);
+        }
+      r.push(["assets", "v", p5.prototype.assets]);
+      return r;
+    },
+    live: () => LIVE.map((n) => p5i[n]),
+    assetsReady: () => p5i._assetsRemaining <= 0,
+    on(ev, f) { p5i[ev] = (e) => f(e); ready = true; },
+    draw(f) { p5i._setProperty("frameCount", 0); p5i.draw = f; if (p5i.__stopped !== true) p5i.loop(); },
+    // turtle
+    titem: () => T.next++, tpending: () => T.qms, tdrain(limit, cb) { T.waits.push({ limit, cb }); },
+    tpush: (op, id, ms, v) => push(op, id, ms, js(v)),
+    tmove: (id, ms, x, y, item, c, w) => push("move", id, ms, { x, y, item, c, w }),
+    tadd: (id) => T.turtles.set(id, { x: 0, y: 0, h: 0, shape: "classic", pc: "black", fc: "black", vis: true, sw: 1, sl: 1, o: 1, tilt: 0 }),
+    tdrop: (id) => push("remove", id, 0), trender: () => paint(),
+    twidth: () => T.W, theight: () => T.H,
+    tsize(w, h) { T.size = [w, h]; layout(); }, tworld(...w) { T.world = w; T.rebuild = T.dirty = true; },
+    tcolor(c) {
+      const g = /^gr[ae]y(\d{1,3})$/i.exec(c); if (g) c = `rgb(${Array(3).fill(Math.round(g[1] * 2.55))})`;
+      c = c.trim().replace(/\s+/g, ""); if (!CSS.supports("color", c)) return null;
+      probe.fillStyle = c; return /^#/.test(c) || g ? probe.fillStyle : c;
+    },
+    timage(name, src) { T.images[name] = image(src ?? name); }, tbgpic(n) { T.pic = n ? image(n) : null; T.dirty = true; },
+    tshape(n, v) { T.shapes[n] = js(v); },
+    twrite(id, i, x, y, s, al, fam, size, style, c) {
+      const px = size * 4 / 3, f = `${/italic/.test(style) ? "italic " : ""}${/bold/.test(style) ? "bold " : ""}${px}px ${JSON.stringify(fam)}, sans-serif`;
+      push("text", id, 0, { k: "text", i, x, y, s, al, f, d: px, c }); probe.font = f; return probe.measureText(s).width;
+    },
+    thit(id, x, y) {
+      const t = T.turtles.get(id), i = T.images[t.shape];
+      const dx = Math.abs(X(x) - X(t.x)), dy = Math.abs(Y(y) - Y(t.y));
+      return i ? dx <= i.width / 2 && dy <= i.height / 2 : Math.hypot(dx, dy) <= 12 * Math.max(t.sw, t.sl);
+    },
+  };
+  function status(s) {
+    if (s !== "error") { loading(null); }
+    if (s === "live") ready = true;
+    tell("status", { status: s });
+  }
+
+  for (const type of ["keydown", "keyup"]) addEventListener(type, (e) => {
+    if (e.target.tagName === "INPUT") return;
+    if ([" ", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(e.key)) e.preventDefault();
+    if (mode === "turtle" && T.on && turtleMod) turtleMod._event(type, e.key, null);
+  });
+  let rz; addEventListener("resize", () => { clearTimeout(rz); rz = setTimeout(() => { if (mode === "turtle" && T.c) { layout(); paint(); } if (mode === "p5") fitP5(); }, 60); });
+
+  // ------------------------------------------------------------ loading and running
+  let booting;
+  const boot = () => (booting ??= (async () => {
+    loading("Loading Python…");
+    await script(PYODIDE + "pyodide.js");
+    py = await loadPyodide({ indexURL: PYODIDE });
+    py.registerJsModule("_host", host);
+    py.FS.mkdirTree("/runtime"); py.FS.mkdirTree("/project");
+    for (const n of ["_player", "turtle"]) py.FS.writeFile(`/runtime/${n}.py`, $("py-" + n).textContent);
+    py.runPython("import sys; sys.path.insert(0, '/runtime')");
+    runtime = py.pyimport("_player");
+  })().catch((e) => { booting = null; throw e; }));
+
+  function wipe(dir) {
+    for (const n of py.FS.readdir(dir)) {
+      if (n === "." || n === "..") continue;
+      const p = dir + "/" + n;
+      if (py.FS.isDir(py.FS.stat(p).mode)) { wipe(p); py.FS.rmdir(p); } else py.FS.unlink(p);
+    }
+  }
+  function save(path, data) {
+    const p = "/project/" + clean(path);
+    py.FS.mkdirTree(p.slice(0, p.lastIndexOf("/"))); py.FS.writeFile(p, data);
+  }
+  const imports = (code) => py.runPython(`
+import ast, sys
+def _f(src):
+    try: t = ast.parse(src)
+    except SyntaxError: return []
+    r = set()
+    for n in ast.walk(t):
+        if isinstance(n, ast.Import): r |= {a.name.split(".")[0] for a in n.names}
+        elif isinstance(n, ast.ImportFrom) and n.module and not n.level: r.add(n.module.split(".")[0])
+    return [x for x in r if x not in sys.stdlib_module_names and x not in ("p5", "turtle", "pygame", "tkinter", "js", "pyodide")]
+_f`)(code).toJs();
+  /** Finds everything the code imports: the project's own files first, then Pyodide's packages, then PyPI. */
+  async function packages(code) {
+    const seen = new Set(), todo = [code], names = [];
+    while (todo.length) for (const n of imports(todo.pop())) {
+      if (seen.has(n)) continue; seen.add(n);
+      const own = files[n + ".py"];
+      if (own) { todo.push(py.FS.readFile(`/project/${n}.py`, { encoding: "utf8" })); continue; }
+      if (Object.keys(files).some((f) => f.startsWith(n + "/"))) continue;
+      names.push(n);
+    }
+    const missing = () => names.filter((n) => !py.runPython("import importlib.util\nlambda n: importlib.util.find_spec(n) is not None")(n));
+    if (!missing().length) return;
+    loading("Loading " + missing().join(", ") + "…");
+    await py.loadPackagesFromImports(names.map((n) => "import " + n).join("\n"), { messageCallback() {}, errorCallback() {} });
+    for (const n of missing()) {
+      if (base) {
+        const r = await fetch(new URL(n + ".py", base)).catch(() => null);
+        if (r?.ok) { const t = await r.text(); files[n + ".py"] = { data: t }; save(n + ".py", t); await packages(t); continue; }
+      }
+      try {
+        muted = true;
+        await py.loadPackage("micropip", { messageCallback() {}, errorCallback() {} });
+        await py.pyimport("micropip").install(n);
+      } catch { /* Python's own ModuleNotFoundError explains it, with a line number */ }
+      finally { muted = false; }
+    }
+    py.runPython("import importlib; importlib.invalidate_caches()");
+  }
+  let last, serial = 0;
+  async function start(msg) {
+    last = msg;
+    const me = ++serial;
+    try {
+      reset();
+      const code = msg.code.replace(/\r\n/g, "\n");
+      const wantP5 = /^\s*(async\s+)?def\s+(setup|draw)\s*\(/m.test(code) || /^\s*(import|from)\s+p5\b/m.test(code) || /\bcreateCanvas\s*\(/.test(code);
+      const wantTurtle = !wantP5 && /^\s*(import\s[^#\n]*\bturtle\b|from\s+turtle\b)/m.test(code);
+      tell("status", { status: "loading" });
+      await Promise.all([boot(), wantP5 && loadP5(code)]);
+      if (me !== serial) return;
+      base = msg.base || "";
+      files = {};
+      wipe("/project");
+      for (const [p, f] of Object.entries(msg.files || {})) {
+        const o = typeof f === "string" ? { data: f } : f instanceof Uint8Array || f instanceof ArrayBuffer ? { data: new Uint8Array(f) } : { ...f };
+        files[clean(p)] = o;
+        if (o.data != null) save(p, typeof o.data === "string" ? o.data : new Uint8Array(o.data));
+      }
+      // Text files the code opens, e.g. open("words.txt")
+      await Promise.all([...new Set([...code.matchAll(/["']([\w\-./]+\.(?:txt|csv|json))["']/g)].map((m) => clean(m[1])))].map(async (p) => {
+        const src = files[p]?.data != null ? null : files[p]?.url ?? (base && new URL(p, base).href);
+        if (!src) return;
+        const r = await fetch(src).catch(() => null); if (r?.ok) save(p, new Uint8Array(await r.arrayBuffer()));
+      }));
+      save("main.py", code);
+      await packages(code);
+      if (me !== serial) return;
+      mode = wantP5 ? "p5" : wantTurtle ? "turtle" : "text";
+      if (mode === "p5") { await startP5(); if (me !== serial) return; }
+      if (mode === "turtle") { startTurtle(); turtleMod = py.pyimport("turtle"); }
+      document.pyodideMplTarget = stage;
+      $("empty").hidden = mode !== "text";
+      show(chosen?.mode === mode ? chosen.v : mode === "text" ? "output" : "canvas");
+      loading(null); status("running");
+      runtime.start(mode === "turtle", mode === "p5");
+    } catch (e) {
+      if (me !== serial) return;
+      loading(null); print(String(e.message || e) + "\n", "err"); show("output"); tell("error", { message: String(e.message || e), line: null }); tell("status", { status: "error" });
+    }
+  }
+  function reset() {
+    if (runtime) runtime.stop();
+    if (p5i) { p5i.remove(); p5i = null; }
+    T.on = false; T.q = []; T.qms = 0; mode = "text";
+    stage.replaceChildren(); out.replaceChildren(); pending = [];
+  }
+  // Charts (matplotlib) are drawn by plain programs, so bring up the canvas when one appears.
+  new MutationObserver(() => { if (mode === "text" && stage.childElementCount && view === "output" && !chosen) { $("empty").hidden = true; show("canvas"); } }).observe(stage, { childList: true });
+  addEventListener("message", (e) => {
+    if (e.source !== parent || !e.data) return;
+    if (e.data.type === "hello") tell("ready");
+    if (e.data.type === "run") start(e.data);
+    if (e.data.type === "restart" && last) start(last);
+    if (e.data.type === "stop") { serial++; if (runtime) runtime.stop(); loading(null); tell("status", { status: "stopped" }); }
+    if (e.data.type === "view") show(e.data.view, true);
+  });
+  tell("ready");
+})();
+</script>
+</body>
+</html>

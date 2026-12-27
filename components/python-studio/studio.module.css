@@ -1,0 +1,85 @@
+/* Change these to match your site. */
+.studio, .player { --ink: #18222c; --soft: #566370; --line: #d8dfe5; --bg: #ffffff; --side: #f4f7f9; --accent: #0a7a50; --stage: #101418;
+  color: var(--ink); font: 15px/1.45 system-ui, sans-serif; box-sizing: border-box }
+.studio *, .player * { box-sizing: border-box }
+.studio button, .player button { font: inherit; color: inherit; background: none; border: 1px solid var(--line); border-radius: 7px; padding: 6px 12px; cursor: pointer }
+.studio button:hover, .player button:hover { border-color: var(--soft) }
+.studio button:disabled { opacity: .45; cursor: default }
+.studio :focus-visible, .player :focus-visible { outline: 2px solid #1769c9; outline-offset: 1px }
+.studio a, .player a { color: #1160b7 }
+.studio code { font: 13.5px/1.45 ui-monospace, Consolas, monospace }
+
+.studio { display: grid; height: 100dvh; background: var(--bg); overflow: hidden;
+  grid-template: auto minmax(0, 1fr) / 72px 320px minmax(0, 1fr) minmax(0, 1fr); grid-template-areas: "bar bar bar bar" "rail panel code preview" }
+.studio[data-panel="none"] { grid-template-columns: 72px 0 minmax(0, 1fr) minmax(0, 1fr) }
+.bar { grid-area: bar; display: flex; align-items: center; gap: 8px; padding: 9px 14px; border-bottom: 1px solid var(--line); min-width: 0 }
+.bar h1 { font-size: 17px; font-weight: 650; margin: 0 10px 0 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
+.bar button { white-space: nowrap }
+.bar .run { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600 }
+.note { margin-left: auto; color: var(--soft); font-size: 14px }
+.rail { grid-area: rail; display: flex; flex-direction: column; gap: 4px; padding: 8px 6px; background: var(--side); border-right: 1px solid var(--line) }
+.rail button { display: grid; justify-items: center; gap: 3px; padding: 8px 2px; font-size: 12.5px; border-color: transparent }
+.rail button[aria-pressed="true"] { background: var(--bg); border-color: var(--line); font-weight: 600 }
+.rail svg { width: 22px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linejoin: round }
+.panel { grid-area: panel; display: flex; flex-direction: column; min-height: 0; background: var(--side); border-right: 1px solid var(--line) }
+.panelHead { display: flex; justify-content: space-between; align-items: center; padding: 10px 14px 8px }
+.panelHead h2 { margin: 0; font-size: 16px } .panelHead button { border: 0; padding: 4px 8px }
+.search { margin: 0 14px; padding: 8px 10px; font: inherit; font-size: 16px; color: inherit; border: 1px solid #8a97a3; border-radius: 7px; background: var(--bg) }
+.tabs { display: flex; gap: 4px; padding: 10px 14px } .tabs button { flex: 1; padding: 5px 2px; font-size: 14px }
+.tabs button[aria-pressed="true"] { background: var(--ink); border-color: var(--ink); color: #fff }
+.scroll { flex: 1; overflow: auto; padding: 0 14px 20px; min-height: 0 } .scroll[data-over="true"] { background: #e2f1ea }
+.group { margin: 16px 0 4px; font-size: 14px } .group:first-child { margin-top: 4px }
+.doc { border-top: 1px solid var(--line) }
+.studio .docHead { display: grid; gap: 2px; width: 100%; padding: 9px 2px; text-align: left; border: 0; border-radius: 0 }
+.docHead code { font-weight: 600; overflow-wrap: anywhere } .docHead span { color: var(--soft); font-size: 13.5px }
+.docBody { padding: 0 2px 12px } .docBody pre { margin: 0 0 9px; padding: 10px; overflow: auto; background: var(--bg); border: 1px solid var(--line); border-radius: 7px; font: 13px/1.5 ui-monospace, Consolas, monospace }
+.row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; font-size: 14px } .row button { padding: 4px 10px } .row a { margin-left: auto }
+.hint { color: var(--soft); font-size: 14px }
+.studio .link { border: 0; padding: 0; color: #1160b7; text-decoration: underline }
+.studio .drop { display: grid; gap: 3px; width: 100%; margin: 4px 0 12px; padding: 18px 14px; border: 1.5px dashed #8a97a3; background: var(--bg) } .drop span { color: var(--soft); font-size: 13.5px }
+.problem { color: #a3261a; font-size: 14px }
+.asset { display: flex; align-items: center; gap: 8px; padding: 7px 0; border-top: 1px solid var(--line) }
+.asset code { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap } .asset button { padding: 3px 9px; font-size: 14px }
+.thumb { flex: none; width: 38px; height: 38px; display: grid; place-items: center; object-fit: contain; border-radius: 6px; background: #e3e9ee; font-size: 12px }
+.code { grid-area: code; min-width: 0; min-height: 0; overflow: hidden } .editor { height: 100% }
+.preview { grid-area: preview; display: flex; flex-direction: column; min-width: 0; min-height: 0; background: var(--stage) }
+.previewBar { padding: 7px 10px; background: var(--side); border-bottom: 1px solid var(--line); border-left: 1px solid var(--line) }
+.viewTabs { display: inline-flex; gap: 2px; padding: 2px; border-radius: 9px; background: #dfe6ec }
+.viewTabs button { border-color: transparent; padding: 4px 14px; font-size: 14px; white-space: nowrap }
+.viewTabs button[aria-pressed="true"] { background: #fff; font-weight: 600 }
+.dot { display: inline-block; width: 8px; height: 8px; margin-left: 6px; border-radius: 50%; background: var(--accent) }
+.trying { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 7px 12px; background: #fff3cf; font-size: 14px } .trying button { background: #fff; white-space: nowrap }
+.frame { display: block; flex: 1; width: 100%; height: 100%; min-height: 0; border: 0; background: var(--stage) }
+
+@media (max-width: 860px) {
+  .studio, .studio[data-panel="none"] { grid-template: auto minmax(0, 1fr) minmax(0, 1fr) auto / minmax(0, 1fr); grid-template-areas: "bar" "preview" "code" "rail" }
+  .panel { grid-area: 2 / 1 / 4 / 2; z-index: 5; border: 0 }
+  .rail { flex-direction: row; border: 0; border-top: 1px solid var(--line); padding: 4px 8px } .rail button { flex: 1; padding: 4px }
+  .bar { gap: 6px; padding: 8px 10px; overflow-x: auto } .bar h1 { flex: 0 1 auto; min-width: 60px; font-size: 16px; margin-right: 4px } .bar button { padding: 6px 9px }
+}
+
+.people { display: flex; gap: 4px; margin: 0; padding: 0; list-style: none }
+.people li { padding: 3px 9px; border-radius: 99px; color: #fff; font-size: 13px; font-weight: 600; white-space: nowrap }
+.dialog { width: min(520px, calc(100vw - 24px)); padding: 22px; border: 0; border-radius: 12px; color: var(--ink); font: 16px/1.5 system-ui, sans-serif; box-shadow: 0 12px 48px #0005 }
+.dialog::backdrop { background: #0f171f99 } .dialog h2 { margin: 0 0 6px; font-size: 21px } .dialog p { margin: 0 0 14px; color: var(--soft) }
+.dialog label { display: block; margin: 0 0 5px; font-weight: 600; font-size: 15px }
+.dialog input { width: 100%; min-width: 0; padding: 9px 11px; font: inherit; color: inherit; border: 1px solid #8a97a3; border-radius: 7px; background: #fff }
+.dialog .run { padding: 9px 16px; background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600 }
+.dialogRow { display: flex; align-items: center; gap: 8px; margin: 0 0 14px } .dialogRow button { white-space: nowrap; padding: 9px 13px }
+.dialogEnd { display: flex; justify-content: space-between; align-items: center; margin-top: 18px }
+.message { display: grid; align-content: center; justify-items: center; gap: 12px; min-height: 100dvh; padding: 24px; text-align: center; color: #18222c; background: #f4f7f9; font: 16px/1.5 system-ui, sans-serif }
+.message h1 { margin: 0; font-size: 24px } .message p { margin: 0; color: #566370; max-width: 44ch }
+.message button { margin-top: 6px; padding: 11px 20px; font: inherit; font-weight: 600; color: #fff; background: #0a7a50; border: 0; border-radius: 8px; cursor: pointer }
+.message .problem { color: #a3261a }
+
+.player { border-radius: 12px; overflow: hidden; background: var(--stage); display: flex; flex-direction: column }
+.playerStage { display: flex; flex-direction: column; flex: 1; min-height: 0 } .playerStage .frame { flex: 1; aspect-ratio: 16 / 10; height: auto }
+.player:fullscreen .playerStage .frame { aspect-ratio: auto }
+.player .cover { width: 100%; aspect-ratio: 16 / 10; display: grid; place-items: center; border: 0; border-radius: 0; background: #1c252d center / cover }
+.player .playBadge { padding: 12px 24px; border-radius: 99px; background: #fff; color: #18222c; font-size: 18px; font-weight: 650; box-shadow: 0 4px 18px #0006 }
+.playerBar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 9px 12px; background: var(--bg); border: 1px solid var(--line); border-top: 0; border-radius: 0 0 12px 12px } .playerBar a { margin-left: auto }
+
+.view { position: fixed; inset: 0; background: #101418 } .view iframe { width: 100%; height: 100%; border: 0; display: block }
+.list { max-width: 760px; margin: 0 auto; padding: 32px 18px; color: #18222c; font: 16px/1.5 system-ui, sans-serif } .list h1 { margin: 0 0 18px; font-size: 28px }
+.list ul { margin: 18px 0; padding: 0; list-style: none } .list li { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; padding: 13px 0; border-top: 1px solid #d8dfe5 }
+.list li strong { flex: 1 1 200px; overflow-wrap: anywhere } .list button { font: inherit; padding: 4px 11px; background: none; border: 1px solid #d8dfe5; border-radius: 7px; cursor: pointer } .list a { color: #1160b7 }
